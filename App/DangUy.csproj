@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TheoDoiCongViec</AssemblyName>
+    <Version>1.6.0</Version>
+    <RootNamespace>DangUy</RootNamespace>
+    <ApplicationIcon>Assets/App.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <EmbeddedResource Include="Assets/App.ico" LogicalName="DangUy.App.ico" />
+    <EmbeddedResource Include="Assets/Lucide-LICENSE.txt" LogicalName="DangUy.LucideLicense" />
+  </ItemGroup>
+</Project>

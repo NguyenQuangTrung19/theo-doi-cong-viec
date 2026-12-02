@@ -1,0 +1,70 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Markup;
+
+namespace DangUy;
+
+public partial class App : Application
+{
+    private Mutex? instance;
+    private EventWaitHandle? activation;
+    private RegisteredWaitHandle? activationListener;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        var vietnamese = CultureInfo.GetCultureInfo("vi-VN");
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = vietnamese;
+        FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(vietnamese.IetfLanguageTag)));
+
+        try
+        {
+            if (e.Args is ["--verify", var original, var folder, ..] && e.Args.Length <= 4)
+            {
+                try { Verification.Run(original, folder, e.Args.Length == 4 ? e.Args[3] : null); Shutdown(); }
+                catch (Exception error) { File.WriteAllText(Path.Combine(folder, "verification.log"), error.ToString()); Shutdown(1); }
+                return;
+            }
+
+            activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DangUy-WorkTracker-Open");
+            instance = new Mutex(false, @"Local\DangUy-WorkTracker-Running");
+            bool first;
+            try { first = instance.WaitOne(0); }
+            catch (AbandonedMutexException) { first = true; }
+            if (!first)
+            {
+                activation.Set();
+                Shutdown();
+                return;
+            }
+
+            var folderPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DangUy", "TheoDoiCongViec");
+            var store = new WorkStore(Path.Combine(folderPath, "cong-viec.db"));
+            store.Initialize();
+            var window = new MainWindow(store);
+            MainWindow = window;
+            window.Closed += (_, _) => Shutdown();
+            activationListener = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) =>
+            {
+                if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(() => window.Reveal()));
+            }, null, Timeout.Infinite, false);
+            window.Show();
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show($"Không mở được ứng dụng.\n\n{error.Message}", "Theo dõi công việc", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        activationListener?.Unregister(null);
+        activation?.Dispose();
+        instance?.Dispose();
+        base.OnExit(e);
+    }
+}

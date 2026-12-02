@@ -1,0 +1,28 @@
+**/bin/
+**/obj/
+/release/
+/App/Data/
+
+# Local workbooks, exports, and database backups
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
+*.csv
+*.tsv
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local builds and credentials
+*.exe
+*.dll
+*.pdb
+*.user
+*.log
+.env
+.env.*
+/.vs/
