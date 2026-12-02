@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -24,6 +25,8 @@ public partial class MainWindow : Window
     private HashSet<string> relatedKeys = new(StringComparer.Ordinal);
     private DateOnly today = WorkItem.Today;
     private bool updating = true;
+    private bool updatingSelectAll;
+    private bool updatingGridChecks;
     private bool exiting;
     private readonly bool verification;
 
@@ -36,13 +39,41 @@ public partial class MainWindow : Window
         public string Tooltip => $"{Label} · {Count} nhiệm vụ. Bấm để mở danh sách.";
     }
     private sealed record QueueLine(object Item, string Title, string Context, string Deadline, Brush Accent, Brush Tint);
-    private sealed record TaskLine(WorkItem Item, string Code, string Title, string Party, string Due, DateOnly DueSort, string Deadline, Brush Accent);
+    private sealed record TaskLine(WorkItem Item, string Code, string Title, string Party, string Due, DateOnly DueSort, string Deadline, Brush Accent) : ICheckableRow
+    {
+        public string Id => Item.Id;
+        public RowCheck Check { get; } = new();
+    }
+
+    private interface ICheckableRow
+    {
+        string Id { get; }
+        RowCheck Check { get; }
+    }
+
+    private sealed class RowCheck : INotifyPropertyChanged
+    {
+        private bool isChecked;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public bool IsChecked
+        {
+            get => isChecked;
+            set
+            {
+                if (isChecked == value) return;
+                isChecked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecked)));
+            }
+        }
+    }
 
     internal MainWindow(WorkStore store, bool verification = false)
     {
         this.store = store;
         this.verification = verification;
         InitializeComponent();
+        WorkSelectionSummary.Text = PetitionSelectionSummary.Text = SelectionSummary(0);
         var version = GetType().Assembly.GetName().Version!;
         VersionText.Text = $"Phiên bản {version.ToString(3)}";
         ScopeBox.ItemsSource = new Choice<WorkScope?>[] { new(null, "Tất cả phạm vi"), new(WorkScope.Unit, "Theo đơn vị"), new(WorkScope.Office, "Văn phòng Đảng ủy") };
@@ -102,6 +133,7 @@ public partial class MainWindow : Window
 
     private void LoadItems(string? message = null, string? selectedId = null)
     {
+        UndoWorkDeleteButton.Visibility = VisibleIf(store.HasDeletedWork());
         updating = true;
         items = store.Load();
         relatedKeys = items.Select(RelatedKey).Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal)
@@ -189,10 +221,9 @@ public partial class MainWindow : Window
         QueueSummary.Text = priorities.Length == 0 ? "Không có việc quá hạn hoặc đến hạn trong 7 ngày." : $"{overdue} quá hạn  ·  {dueToday} đến hạn hôm nay  ·  {soon - dueToday} đến hạn trong 1–7 ngày";
         ShortQueue.ItemsSource = priorities.Take(4).Select(QueueRow).ToArray();
 
-        selectedId ??= (WorkGrid.SelectedItem as TaskLine)?.Item.Id;
         var gridRows = SortByDeadline(TaskResults(filtered)).Select(GridRow).ToArray();
-        WorkGrid.ItemsSource = gridRows;
-        if (selectedId is not null) WorkGrid.SelectedItem = gridRows.FirstOrDefault(row => row.Item.Id == selectedId);
+        RefreshGridRows(WorkGrid, gridRows, selectedId, WorkChecksChanged);
+        UpdateWorkSelection();
         GridTotal.Text = gridRows.Length == 0 ? "Không có nhiệm vụ khớp bộ lọc." : $"{gridRows.Length} nhiệm vụ";
         var reviewCount = items.Count(item => item.NeedsReview(today) || relatedKeys.Contains(RelatedKey(item)));
         FooterText.Text = $"{items.Count} nhiệm vụ trên máy  ·  {reviewCount} dòng dữ liệu cần rà soát";
@@ -340,16 +371,127 @@ public partial class MainWindow : Window
         if (PetitionsNav.IsChecked == true) EditPetition(null);
         else EditWork(null);
     }
-    private void WorkSelectionChanged(object sender, SelectionChangedEventArgs e) => EditButton.IsEnabled = WorkGrid.SelectedItem is TaskLine;
-    private void OpenSelected(object sender, RoutedEventArgs e) { if (WorkGrid.SelectedItem is TaskLine row) EditWork(row.Item); }
+    private void RefreshGridRows<T>(DataGrid grid, T[] rows, string? selectedId, PropertyChangedEventHandler checksChanged) where T : ICheckableRow
+    {
+        var previous = grid.Items.Cast<T>().ToArray();
+        var checkedIds = previous.Where(row => row.Check.IsChecked).Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        var selected = selectedId is null
+            ? grid.SelectedItems.Cast<T>().Select(row => row.Id).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal) { selectedId };
+        updatingGridChecks = true;
+        try
+        {
+            foreach (var row in previous) row.Check.PropertyChanged -= checksChanged;
+            grid.ItemsSource = rows;
+            grid.UnselectAll();
+            foreach (var row in rows)
+            {
+                row.Check.IsChecked = checkedIds.Contains(row.Id);
+                row.Check.PropertyChanged += checksChanged;
+                if (selected.Contains(row.Id)) grid.SelectedItems.Add(row);
+            }
+        }
+        finally { updatingGridChecks = false; }
+    }
+
+    private void WorkSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateWorkSelection();
+
+    private void WorkChecksChanged(object? sender, PropertyChangedEventArgs e) => ChecksChanged(WorkGrid, UpdateWorkSelection);
+
+    private void UpdateWorkSelection() => UpdateSelectionActions(WorkGrid, EditButton, WorkDeleteButton, WorkSelectionSummary, WorkSelectAllBox);
+
+    private void ChecksChanged(DataGrid grid, Action update)
+    {
+        if (updatingGridChecks) return;
+        updatingGridChecks = true;
+        try { grid.UnselectAll(); }
+        finally { updatingGridChecks = false; }
+        update();
+    }
+
+    private static IEnumerable<ICheckableRow> CheckedRows(DataGrid grid) => grid.Items.Cast<ICheckableRow>().Where(row => row.Check.IsChecked);
+
+    private static IEnumerable<T> DeletionRows<T>(DataGrid grid) where T : ICheckableRow
+    {
+        var checkedRows = CheckedRows(grid).Cast<T>().ToArray();
+        return checkedRows.Length > 0 ? checkedRows : grid.SelectedItems.Cast<T>();
+    }
+
+    private static ICheckableRow? RowToOpen(DataGrid grid)
+    {
+        if (grid.SelectedItems.Count == 1) return grid.SelectedItem as ICheckableRow;
+        if (grid.SelectedItems.Count > 1) return null;
+        var checkedRows = CheckedRows(grid).Take(2).ToArray();
+        return checkedRows.Length == 1 ? checkedRows[0] : null;
+    }
+
+    private void UpdateSelectionActions(DataGrid grid, Button open, Button delete, TextBlock summary, CheckBox selectAll)
+    {
+        if (updatingGridChecks) return;
+        var checkedCount = CheckedRows(grid).Count();
+        var activeCount = grid.SelectedItems.Count;
+        open.IsEnabled = activeCount == 1 || (activeCount == 0 && checkedCount == 1);
+        delete.IsEnabled = checkedCount > 0 || activeCount > 0;
+        summary.Text = checkedCount > 0 ? $"Đã tích {checkedCount} dòng" : SelectionSummary(activeCount);
+        UpdateSelectAll(grid, selectAll, checkedCount);
+    }
+
+    private void UpdateSelectAll(DataGrid grid, CheckBox selectAll, int checkedCount)
+    {
+        selectAll.IsEnabled = grid.HasItems;
+        updatingSelectAll = true;
+        try { selectAll.IsChecked = checkedCount == 0 ? false : checkedCount == grid.Items.Count ? true : null; }
+        finally { updatingSelectAll = false; }
+    }
+
+    private void ToggleWorkSelection(object sender, RoutedEventArgs e) => ToggleVisibleChecks(WorkGrid, UpdateWorkSelection);
+
+    private void ToggleVisibleChecks(DataGrid grid, Action update)
+    {
+        if (updatingSelectAll) return;
+        var rows = grid.Items.Cast<ICheckableRow>().ToArray();
+        var check = rows.Any(row => !row.Check.IsChecked);
+        updatingGridChecks = true;
+        try
+        {
+            grid.UnselectAll();
+            foreach (var row in rows) row.Check.IsChecked = check;
+        }
+        finally { updatingGridChecks = false; }
+        update();
+    }
+
+    private static string SelectionSummary(int count) => count == 0
+        ? "Tích ô đầu dòng để chọn · Ô trên tiêu đề chọn tất cả"
+        : $"Đã chọn {count} dòng";
+
+    private void OpenSelected(object sender, RoutedEventArgs e) { if (RowToOpen(WorkGrid) is TaskLine row) EditWork(row.Item); }
+
+    private void DeleteSelectedWork(object sender, RoutedEventArgs e)
+    {
+        var selected = DeletionRows<TaskLine>(WorkGrid).Select(row => row.Item).ToArray();
+        DeleteWork(selected, this);
+    }
+
     private void GridDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(WorkGrid, e.OriginalSource as DependencyObject) is DataGridRow { Item: TaskLine row }) EditWork(row.Item);
+        if (DetailRow(WorkGrid, e) is { Item: TaskLine row }) EditWork(row.Item);
+    }
+
+    private static DataGridRow? DetailRow(DataGrid grid, MouseButtonEventArgs e)
+    {
+        if (grid.SelectedItems.Count != 1) return null;
+        for (var source = e.OriginalSource as DependencyObject; source is Visual; source = VisualTreeHelper.GetParent(source))
+        {
+            if (source is DataGridRowHeader) return null;
+            if (source is DataGridRow row) return row;
+        }
+        return null;
     }
 
     private void WorkGridKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || WorkGrid.SelectedItem is not TaskLine row) return;
+        if (e.Key != Key.Enter || RowToOpen(WorkGrid) is not TaskLine row) return;
         e.Handled = true;
         EditWork(row.Item);
     }
@@ -364,11 +506,54 @@ public partial class MainWindow : Window
     {
         var related = item is null || !relatedKeys.Contains(RelatedKey(item)) ? Array.Empty<WorkItem>() : items.Where(other => other.Id != item.Id && RelatedKey(other) == RelatedKey(item)).ToArray();
         var editor = new WorkEditor(item, SelectedScope ?? WorkScope.Office, SelectedOrigin ?? WorkOrigin.Unassigned, related,
-            item is null ? Array.Empty<string>() : store.History(item.Id), items, new SelectionCatalog(store)) { Owner = this };
+            item is null ? Array.Empty<string>() : store.History(item.Id), items, new SelectionCatalog(store),
+            item is null ? null : owner => DeleteWork([item], owner)) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try { store.Save(saved, item); LoadItems(item is null ? "Đã thêm nhiệm vụ." : "Đã lưu thay đổi.", saved.Id); }
         catch (Exception error) { ReportFailure("Lưu nhiệm vụ", error); }
     }
+
+    private bool DeleteWork(IReadOnlyList<WorkItem> selected, Window owner)
+    {
+        if (selected.Count == 0) return false;
+        const string action = "Xóa nhiệm vụ";
+        const string consequence = "Lịch sử thay đổi đi kèm cũng sẽ bị xóa.";
+        var first = selected[0];
+        var confirmed = selected.Count == 1
+            ? ConfirmDeletion(owner, action, first.Title, $"{first.Reference} · {first.Party}", consequence)
+            : ConfirmDeletion(owner, action, $"Xóa {selected.Count} nhiệm vụ đã chọn?\n\n{consequence}");
+        if (!confirmed) return false;
+
+        int deleted;
+        try { deleted = store.DeleteWork(selected.Select(item => item.Id)); }
+        catch (Exception error) { ReportFailure(action, error, owner); return false; }
+        try { LoadItems($"Đã xóa {deleted} nhiệm vụ."); }
+        catch (Exception error) { ReportFailure("Cập nhật danh sách nhiệm vụ", error, owner); }
+        return true;
+    }
+
+    private void UndoWorkDeletion(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var restored = store.UndoWorkDeletion();
+            LoadItems($"Đã khôi phục {restored} nhiệm vụ.");
+            if (PetitionsPage.IsVisible) PetitionFooter.Text = FooterText.Text;
+        }
+        catch (Exception error) { ReportFailure("Hoàn tác xóa nhiệm vụ", error); }
+    }
+
+    private static bool ConfirmDeletion(Window owner, string action, string content, string reference, string consequence)
+    {
+        var preview = string.Join(' ', content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (preview.Length > 180) preview = preview[..180] + "…";
+        var record = preview.Length == 0 ? reference : $"{preview}\n{reference}";
+        return ConfirmDeletion(owner, action, $"{action} sau?\n\n{record}\n\n{consequence}");
+    }
+
+    private static bool ConfirmDeletion(Window owner, string action, string message) =>
+        MessageBox.Show(owner, message, action,
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private async void ImportWorkbook(object sender, RoutedEventArgs e)
     {
@@ -464,7 +649,8 @@ public partial class MainWindow : Window
         Close();
     }
 
-    private void ReportFailure(string action, Exception error) => MessageBox.Show(this, error.Message, action, MessageBoxButton.OK, MessageBoxImage.Warning);
+    private void ReportFailure(string action, Exception error, Window? owner = null) =>
+        MessageBox.Show(owner ?? this, error.Message, action, MessageBoxButton.OK, MessageBoxImage.Warning);
 
     internal void VerifyUi()
     {
@@ -487,6 +673,7 @@ public partial class MainWindow : Window
         Verification.Require(TotalMetric.Text == officeCount.ToString(vietnamese) && StatusDonut.Segments.Sum(row => row.Count) == officeCount, "office filter updates chart totals");
         ScopeBox.SelectedIndex = 0;
         TasksNav.IsChecked = true;
+        Verification.VerifySelectionCheckboxes(WorkGrid, WorkSelectAllBox, WorkSelectionSummary, () => Refresh());
         var sample = items[0];
         SearchBox.Text = WorkItem.SearchKey(sample.Title);
         Verification.Require(TasksPage.IsVisible && WorkGrid.Items.Cast<TaskLine>().Any(row => row.Item.Id == sample.Id), "unaccented search finds the task");

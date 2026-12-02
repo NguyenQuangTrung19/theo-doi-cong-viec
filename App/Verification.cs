@@ -4,6 +4,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -26,6 +28,8 @@ internal static class Verification
         var empty = new MainWindow(database, verification: true);
         Require(empty.TotalMetric.Text == "0" && empty.WorkGrid.Items.Count == 0 && empty.PetitionGrid.Items.Count == 0,
             "the first-run dashboard and both lists open empty");
+        Require(!empty.WorkSelectAllBox.IsEnabled && !empty.PetitionSelectAllBox.IsEnabled,
+            "select-all checkboxes are disabled for empty lists");
         empty.Close();
         Require(database.Import(source) == source.Count && database.Load().ToHashSet().SetEquals(source) &&
             database.Import(WorkbookData.Read(workbook)) == 0, "task Excel import preserves all rows and skips duplicates");
@@ -53,6 +57,7 @@ internal static class Verification
         Require(database.Load().Single(item => item.Id == fixture.Id).Completed == today && database.History(fixture.Id).Count == 2, "edits and history persist");
         database.Restore(backup);
         Require(database.Load().Single(item => item.Id == fixture.Id).Completed is null && database.History(fixture.Id).Count == 1, "backup was restored");
+        VerifyRecordDeletion(database, source[0], fixture);
 
         var export = Path.Combine(output, "export.xlsx");
         var examples = new[] { fixture with { Origin = WorkOrigin.CityPartyCommittee }, fixture with { Origin = WorkOrigin.Commune }, fixture };
@@ -116,7 +121,119 @@ internal static class Verification
         trayWindow.Show();
         trayWindow.VerifyTray(output);
         File.WriteAllText(Path.Combine(output, "verification.log"), $"Passed: empty database, no embedded data, Excel import of {source.Count} tasks, reimport, task status, history, backup/restore, Excel export, dashboard and filters.\nPassed: task and petition deadline bands, reminder navigation, separate filtering, tray popup, preview, dismissal, and daily acknowledgment." +
-            (petitionCount is null ? "" : $"\nPassed: Excel import of {petitionCount} petitions, reimport, editor, legacy backup restore, dashboard and filters."));
+            "\nPassed: row-header selection checkboxes, bulk deletion and undo for tasks and petitions, history restoration, and Excel reimport." +
+            (petitionCount is null ? "" : $"\nPassed: Excel import of {petitionCount} petitions, reimport, editor, deleting the last processing step, legacy backup restore, dashboard and filters."));
+    }
+
+    internal static void VerifySelectionCheckboxes(DataGrid grid, CheckBox selectAll, TextBlock summary, Action refresh)
+    {
+        grid.UpdateLayout();
+        Require(selectAll.IsVisible && selectAll.IsEnabled && selectAll.IsChecked == false, "populated lists show an unchecked select-all box");
+        var sample = grid.Items.Cast<object>().Take(8).Append(grid.Items[grid.Items.Count - 1]).Distinct().ToArray();
+        foreach (var item in sample)
+        {
+            var checkbox = RowCheckbox(item);
+            Require(checkbox.IsChecked == false, "each row starts unchecked");
+            Toggle(checkbox);
+            Require(checkbox.IsChecked == true, "the row checkbox marks its row");
+        }
+        Require(summary.Text == $"Đã tích {sample.Length} dòng" && selectAll.IsChecked == (grid.Items.Count == sample.Length ? true : (bool?)null),
+            "row checks accumulate beyond one viewport and update the header");
+
+        grid.SelectedItem = grid.Items[grid.Items.Count / 2];
+        grid.UnselectAll();
+        Require(RowCheckbox(sample[0]).IsChecked == true && summary.Text == $"Đã tích {sample.Length} dòng",
+            "changing and clearing the focused row does not clear earlier checks");
+
+        refresh();
+        var first = grid.Items[0];
+        Require(summary.Text == $"Đã tích {sample.Length} dòng" && RowCheckbox(first).IsChecked == true,
+            "refreshing the list preserves checks on the same records");
+
+        Toggle(RowCheckbox(first));
+        Require(summary.Text == $"Đã tích {sample.Length - 1} dòng" && RowCheckbox(first).IsChecked == false,
+            "unchecking one row leaves the other checked rows marked");
+        Toggle(selectAll);
+        Require(selectAll.IsChecked == true && RowCheckbox(first).IsChecked == true && summary.Text == $"Đã tích {grid.Items.Count} dòng",
+            "selecting all also selects rows beyond the viewport");
+        Toggle(selectAll);
+        Require(selectAll.IsChecked == false && RowCheckbox(first).IsChecked == false && grid.SelectedItems.Count == 0,
+            "selecting all a second time clears all rows");
+
+        CheckBox RowCheckbox(object item)
+        {
+            grid.ScrollIntoView(item);
+            grid.UpdateLayout();
+            var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(item);
+            var header = FindRowHeader(row)!;
+            return (CheckBox)header.Template.FindName("SelectRowBox", header);
+        }
+
+        static DataGridRowHeader? FindRowHeader(DependencyObject node)
+        {
+            if (node is DataGridRowHeader header) return header;
+            for (var index = 0; index < VisualTreeHelper.GetChildrenCount(node); index++)
+                if (FindRowHeader(VisualTreeHelper.GetChild(node, index)) is { } match) return match;
+            return null;
+        }
+
+        static void Toggle(CheckBox control) =>
+            ((IToggleProvider)new CheckBoxAutomationPeer(control).GetPattern(PatternInterface.Toggle)).Toggle();
+    }
+
+    private static void VerifyRecordDeletion(WorkStore store, WorkItem imported, WorkItem kept)
+    {
+        var petition = new Petition
+        {
+            Id = imported.Id, Content = "Hồ sơ kiểm tra xóa", SourceKey = "verify:delete",
+            Steps = [new PetitionStep { Note = "Ghi chú bước xử lý đã lưu" }]
+        };
+        var otherPetition = new Petition { Content = "Hồ sơ xóa cùng lúc" };
+        var keptPetition = new Petition { Content = "Hồ sơ kiểm tra giữ lại" };
+        var otherWork = new WorkItem { Title = "Nhiệm vụ xóa cùng lúc" };
+        store.ImportPetitions(new[] { petition });
+        store.SavePetition(otherPetition);
+        store.SavePetition(keptPetition);
+        store.Save(otherWork, null);
+        var edited = imported with { Result = "Kết quả đã lưu" };
+        store.Save(edited, imported);
+
+        var workIds = new[] { imported.Id, otherWork.Id };
+        var originalHistory = store.History(imported.Id);
+        Require(store.DeleteWork(workIds) == 2 && store.Load().All(item => !workIds.Contains(item.Id)) &&
+            workIds.All(id => store.History(id).Count == 0) && store.Load().Contains(kept) &&
+            store.History(kept.Id).Count == 1 && store.LoadPetitions().Count == 3,
+            "bulk task deletion removes the selected tasks and their histories only");
+        Require(store.DeleteWork(workIds) == 0, "repeating a deletion counts only existing tasks");
+        Require(store.DeletePetitions([petition.Id, otherPetition.Id]) == 2 &&
+            store.LoadPetitions().Single().Id == keptPetition.Id && store.Load().Contains(kept),
+            "bulk petition deletion preserves unselected petitions and tasks");
+        Require(store.HasDeletedWork() && store.HasDeletedPetitions() && store.UndoWorkDeletion() == 2 &&
+            store.Load().Contains(edited) && store.Load().Contains(otherWork) && store.History(imported.Id).SequenceEqual(originalHistory) &&
+            !store.HasDeletedWork() && store.HasDeletedPetitions() && store.Import([imported]) == 0,
+            "task undo restores the full batch, edits, original source identity and history without consuming petition undo");
+        Require(store.UndoPetitionDeletion() == 2 && !store.HasDeletedPetitions() && store.LoadPetitions().Count == 3 &&
+            store.LoadPetitions().Single(item => item.Id == petition.Id).Steps.SequenceEqual(petition.Steps),
+            "petition undo restores the full batch and processing steps");
+        Require(store.DeleteWork(workIds) == 2 && store.DeleteWork([kept.Id]) == 1 && store.UndoWorkDeletion() == 1 &&
+            store.Load().Contains(kept) && store.Load().All(item => !workIds.Contains(item.Id)), "only the latest task deletion is undone");
+        Require(store.Import([imported]) == 1, "a task from an older deletion can still be reimported");
+        store.Save(otherWork, null);
+        Require(store.DeleteWork(workIds) == 2, "both tasks are available for a new deletion batch");
+        var reimported = imported with { Id = Guid.NewGuid().ToString("N") };
+        Require(store.Import([reimported]) == 1, "a deleted Excel record can be reimported before attempting undo");
+        try
+        {
+            store.UndoWorkDeletion();
+            throw new InvalidOperationException("Undo should detect the existing Excel record.");
+        }
+        catch (InvalidOperationException error) when (error.InnerException is SqliteException)
+        {
+            Require(store.HasDeletedWork() && store.Load().Contains(reimported) && store.Load().All(item => !workIds.Contains(item.Id)),
+                "a conflicting undo preserves the current records and the complete deletion batch");
+        }
+        Require(store.DeletePetitions([petition.Id]) == 1, "petitions can be deleted again after undo");
+        Require(store.ImportPetitions(new[] { petition }) == 1, "deleted petitions can be reimported");
     }
 
     private static void VerifyReminderAgenda(DateOnly today)
@@ -237,6 +354,23 @@ internal static class Verification
         Require(editor.ShowDialog() == true && editor.Result is { IsCompleted: true } saved &&
             saved.Steps[0].Note == original.Steps[0].Note && saved.Steps[1].DeadlineText == original.Steps[1].DeadlineText,
             "editor preserves other steps and saves progress across selection changes");
+
+        var removal = new PetitionEditor(original, Array.Empty<Petition>(), new SelectionCatalog(store)) { Owner = window };
+        removal.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            removal.RemoveStepButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(removal.StepBox.Items.Count == 1 && removal.DeadlineBox.Text == original.Steps[1].DeadlineText,
+                "removing one step keeps the other step editable");
+            removal.RemoveStepButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(removal.StepBox.Items.Count == 0 && !removal.RemoveStepButton.IsEnabled && removal.EmptySteps.IsVisible,
+                "removing the last step shows the empty state");
+            removal.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }));
+        Require(removal.ShowDialog() == true && removal.Result is { Steps.Length: 0, Deadline: null },
+            "the petition remains editable and saves without steps or a deadline");
+        store.SavePetition(removal.Result!);
+        Require(store.LoadPetitions().Single(item => item.Id == original.Id).Steps.Length == 0, "step removal persists");
+        store.DeletePetitions([original.Id]);
     }
 
     private static int VerifyPetitions(WorkStore clean, string workbook, string output)

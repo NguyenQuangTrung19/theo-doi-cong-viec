@@ -13,6 +13,77 @@
       <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="Padding" Value="5,3" />
     </Style>
+    <Style x:Key="{ComponentResourceKey TypeInTargetAssembly={x:Type DataGrid}, ResourceId=DataGridSelectAllButtonStyle}" TargetType="Button">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="{StaticResource TrackTint}">
+              <ContentPresenter
+                                Content="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="GridCheckBox" TargetType="CheckBox">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border Background="Transparent">
+              <Grid x:Name="Mark" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border x:Name="Frame" BorderBrush="{StaticResource Muted}" Background="{StaticResource Surface}" BorderThickness="1" CornerRadius="2" />
+                <Path x:Name="Tick" Data="M 3,7 L 6,10 L 11,4" Stroke="{StaticResource Ink}" StrokeThickness="1.5" Visibility="Collapsed" />
+                <Border x:Name="Mixed" Width="8" Height="2" CornerRadius="1" Background="{StaticResource Ink}" Visibility="Collapsed" />
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Frame" Property="Background" Value="{StaticResource Brand}" />
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="{x:Null}">
+                <Setter TargetName="Mixed" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Focus}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderThickness" Value="2" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Mark" Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CheckableGridCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Check.IsChecked}" Value="True">
+          <Setter Property="Background" Value="{StaticResource SelectedTint}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SelectionRowHeader" TargetType="DataGridRowHeader">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridRowHeader">
+            <Border x:Name="RowHeaderBackground" Background="Transparent" BorderBrush="{StaticResource TrackTint}" BorderThickness="0,0,0,1">
+              <CheckBox x:Name="SelectRowBox" Style="{StaticResource GridCheckBox}" ToolTip="Chọn dòng này"
+                        AutomationProperties.Name="Chọn dòng này"
+                        IsChecked="{Binding DataContext.Check.IsChecked, RelativeSource={RelativeSource AncestorType=DataGridRow}, Mode=TwoWay}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding DataContext.Check.IsChecked, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                <Setter TargetName="RowHeaderBackground" Property="Background" Value="{StaticResource SelectedTint}" />
+              </DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <DataTemplate x:Key="QueueItem">
       <Button x:Name="QueueOpenButton" Click="OpenQueuedItem" Tag="{Binding Item}" Padding="9,10" HorizontalContentAlignment="Stretch" Margin="0,0,0,7" AutomationProperties.Name="{Binding Title}">
         <Grid>
@@ -243,6 +314,7 @@
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <DockPanel Margin="11,10,11,9">
+            <Button x:Name="WorkDeleteButton" DockPanel.Dock="Right" Foreground="{StaticResource Red}" Content="Xóa nhiệm vụ" Click="DeleteSelectedWork" IsEnabled="False" Margin="8,0,0,0" />
             <Button x:Name="EditButton" DockPanel.Dock="Right" Content="Mở nhiệm vụ" Click="OpenSelected" IsEnabled="False" Margin="8,0,0,0" />
             <ComboBox x:Name="StatusBox" Width="161" DockPanel.Dock="Right" DisplayMemberPath="Label" SelectionChanged="FilterChanged" Margin="8,0,0,0" AutomationProperties.Name="Trạng thái" />
             <Grid>
@@ -250,7 +322,12 @@
               <TextBlock x:Name="SearchHint" Text="Tìm nội dung hoặc số văn bản" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}" />
             </Grid>
           </DockPanel>
-          <DataGrid x:Name="WorkGrid" Grid.Row="1" SelectionChanged="WorkSelectionChanged" MouseDoubleClick="GridDoubleClick" PreviewKeyDown="WorkGridKeyDown" EnableRowVirtualization="True" CanUserResizeRows="False" AutomationProperties.Name="Danh sách nhiệm vụ">
+          <DataGrid x:Name="WorkGrid" Grid.Row="1" SelectionMode="Extended" HeadersVisibility="All" RowHeaderWidth="40" RowHeaderStyle="{StaticResource SelectionRowHeader}" CellStyle="{StaticResource CheckableGridCell}"
+                    SelectionChanged="WorkSelectionChanged" MouseDoubleClick="GridDoubleClick" PreviewKeyDown="WorkGridKeyDown" EnableRowVirtualization="True" CanUserResizeRows="False" AutomationProperties.Name="Danh sách nhiệm vụ">
+            <DataGrid.Tag>
+              <CheckBox x:Name="WorkSelectAllBox" Style="{StaticResource GridCheckBox}" IsEnabled="False" Checked="ToggleWorkSelection" Unchecked="ToggleWorkSelection"
+                        ToolTip="Chọn tất cả nhiệm vụ đang hiển thị" AutomationProperties.Name="Chọn tất cả nhiệm vụ đang hiển thị" />
+            </DataGrid.Tag>
             <DataGrid.Columns>
               <DataGridTextColumn Header="Số văn bản" Binding="{Binding Code}" Width="119" />
               <DataGridTextColumn Header="Nội dung công việc" Binding="{Binding Title}" Width="*" MinWidth="195" ElementStyle="{StaticResource WrappedCell}" />
@@ -260,7 +337,10 @@
               <DataGridTextColumn Header="Trạng thái" Binding="{Binding Deadline}" Width="150" ElementStyle="{StaticResource StatusCell}" />
             </DataGrid.Columns>
           </DataGrid>
-          <TextBlock x:Name="GridTotal" Grid.Row="2" Style="{StaticResource Caption}" Margin="12,9" />
+          <DockPanel Grid.Row="2" Margin="12,9">
+            <TextBlock x:Name="WorkSelectionSummary" DockPanel.Dock="Right" Style="{StaticResource Caption}" />
+            <TextBlock x:Name="GridTotal" Style="{StaticResource Caption}" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
         </Grid>
       </Border>
 
@@ -270,6 +350,7 @@
           <StackPanel Margin="11,10,11,9">
             <DockPanel>
               <Button x:Name="PetitionImportButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconFileUp}" Content="Nhập Excel" Click="ImportPetitions" Margin="8,0,0,0" />
+              <Button x:Name="PetitionDeleteButton" DockPanel.Dock="Right" Foreground="{StaticResource Red}" Content="Xóa hồ sơ" Click="DeleteSelectedPetition" IsEnabled="False" Margin="8,0,0,0" />
               <Button x:Name="PetitionOpenButton" DockPanel.Dock="Right" Content="Mở hồ sơ" Click="OpenSelectedPetition" IsEnabled="False" Margin="8,0,0,0" />
               <Button x:Name="PetitionDatesButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconListFilter}" Content="Lọc thời gian" Click="EditPetitionDates" Margin="8,0,0,0" />
               <ComboBox x:Name="PetitionStatusBox" DockPanel.Dock="Right" Width="143" DisplayMemberPath="Label" SelectionChanged="PetitionFilterChanged"
@@ -282,8 +363,13 @@
             </DockPanel>
             <TextBlock x:Name="PetitionDateSummary" Style="{StaticResource Caption}" Margin="2,5,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
           </StackPanel>
-          <DataGrid x:Name="PetitionGrid" Grid.Row="1" SelectionChanged="PetitionSelectionChanged" MouseDoubleClick="PetitionDoubleClick"
+          <DataGrid x:Name="PetitionGrid" Grid.Row="1" SelectionMode="Extended" HeadersVisibility="All" RowHeaderWidth="40" RowHeaderStyle="{StaticResource SelectionRowHeader}" CellStyle="{StaticResource CheckableGridCell}"
+                    SelectionChanged="PetitionSelectionChanged" MouseDoubleClick="PetitionDoubleClick"
                     PreviewKeyDown="PetitionKeyDown" CanUserResizeRows="False" RowHeight="56" AutomationProperties.Name="Danh sách đơn thư">
+            <DataGrid.Tag>
+              <CheckBox x:Name="PetitionSelectAllBox" Style="{StaticResource GridCheckBox}" IsEnabled="False" Checked="TogglePetitionSelection" Unchecked="TogglePetitionSelection"
+                        ToolTip="Chọn tất cả hồ sơ đang hiển thị" AutomationProperties.Name="Chọn tất cả hồ sơ đang hiển thị" />
+            </DataGrid.Tag>
             <DataGrid.Columns>
               <DataGridTextColumn Header="STT" Binding="{Binding Item.Number}" SortMemberPath="NumberSort" Width="46" />
               <DataGridTextColumn Header="Ngày nhận" Binding="{Binding Received}" SortMemberPath="Item.Received" Width="91" />
@@ -294,7 +380,10 @@
               <DataGridTextColumn Header="Tiến độ" Binding="{Binding Status}" Width="102" ElementStyle="{StaticResource StatusCell}" />
             </DataGrid.Columns>
           </DataGrid>
-          <TextBlock x:Name="PetitionGridTotal" Grid.Row="2" Style="{StaticResource Caption}" Margin="12,9" />
+          <DockPanel Grid.Row="2" Margin="12,9">
+            <TextBlock x:Name="PetitionSelectionSummary" DockPanel.Dock="Right" Style="{StaticResource Caption}" />
+            <TextBlock x:Name="PetitionGridTotal" Style="{StaticResource Caption}" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
         </Grid>
       </Border>
 
@@ -342,9 +431,17 @@
         </StackPanel>
       </ScrollViewer>
 
-      <TextBlock x:Name="FooterText" Grid.Row="3" Style="{StaticResource Caption}" Margin="0,10,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-      <TextBlock x:Name="PetitionFooter" Grid.Row="3" Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap"
-                 Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+      <DockPanel Grid.Row="3" Margin="0,10,0,0">
+        <Button x:Name="UndoPetitionDeleteButton" DockPanel.Dock="Right" Content="Hoàn tác xóa hồ sơ" Click="UndoPetitionDeletion"
+                Visibility="Collapsed" Padding="8,3" MinHeight="26" FontSize="12" Margin="8,0,0,0" />
+        <Button x:Name="UndoWorkDeleteButton" DockPanel.Dock="Right" Content="Hoàn tác xóa nhiệm vụ" Click="UndoWorkDeletion"
+                Visibility="Collapsed" Padding="8,3" MinHeight="26" FontSize="12" Margin="8,0,0,0" />
+        <Grid>
+          <TextBlock x:Name="FooterText" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="PetitionFooter" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"
+                     Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+      </DockPanel>
     </Grid>
   </Grid>
 </Window>

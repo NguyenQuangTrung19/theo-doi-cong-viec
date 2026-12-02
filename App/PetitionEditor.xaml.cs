@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -11,20 +12,22 @@ public partial class PetitionEditor : Window
     private readonly List<PetitionStep> steps;
     private readonly SelectionCatalog catalog;
     private readonly IReadOnlyList<Petition> choices;
+    private readonly Func<Window, bool>? delete;
     private int activeStep = -1;
     private bool updatingSteps;
 
     internal Petition? Result { get; private set; }
 
-    internal PetitionEditor(Petition? petition, IReadOnlyList<Petition> choices, SelectionCatalog catalog)
+    internal PetitionEditor(Petition? petition, IReadOnlyList<Petition> choices, SelectionCatalog catalog, Func<Window, bool>? delete = null)
     {
         this.catalog = catalog;
         this.choices = choices;
+        this.delete = delete;
         original = petition ?? new Petition();
-        steps = original.Steps.ToList();
-        if (steps.Count == 0) steps.Add(new PetitionStep());
+        steps = petition is null ? original.Steps.ToList() : original.Steps.Where(step => step.HasDetails).ToList();
 
         InitializeComponent();
+        DeleteButton.Visibility = delete is null ? Visibility.Collapsed : Visibility.Visible;
         Title = Heading.Text = petition is null ? "Thêm hồ sơ đơn thư" : "Chi tiết hồ sơ đơn thư";
         SourceText.Text = original.SourceLabel;
         NumberBox.Text = original.Number;
@@ -33,7 +36,7 @@ public partial class PetitionEditor : Window
         ContentBox.Text = original.Content;
         catalog.Populate(SelectionList.PetitionCategory, CategoryBox, CategorySuggestions, original.Category);
         catalog.Populate(SelectionList.PetitionProgress, ProgressBox, ProgressSuggestions, "");
-        RebuildSteps(0);
+        RebuildSteps(steps.Count == 0 ? -1 : 0);
     }
 
     private IEnumerable<string> CategorySuggestions => choices.Select(row => row.Category);
@@ -48,7 +51,9 @@ public partial class PetitionEditor : Window
         updatingSteps = true;
         StepBox.ItemsSource = Enumerable.Range(1, steps.Count).Select(index => $"Bước {index} / {steps.Count}").ToArray();
         StepBox.SelectedIndex = selected;
-        RemoveStepButton.IsEnabled = steps.Count > 1;
+        StepBox.IsEnabled = RemoveStepButton.IsEnabled = selected >= 0;
+        StepFields.Visibility = selected >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptySteps.Visibility = selected >= 0 ? Visibility.Collapsed : Visibility.Visible;
         updatingSteps = false;
         DisplayStep(selected);
     }
@@ -56,6 +61,7 @@ public partial class PetitionEditor : Window
     private void DisplayStep(int index)
     {
         activeStep = index;
+        if (index < 0) return;
         var step = steps[index];
         AcceptedBox.Text = step.Accepted;
         ReturnedBox.Text = step.Returned;
@@ -95,8 +101,14 @@ public partial class PetitionEditor : Window
 
     private void RemoveStep(object sender, RoutedEventArgs e)
     {
+        if (activeStep < 0) return;
         steps.RemoveAt(activeStep);
-        RebuildSteps(System.Math.Min(activeStep, steps.Count - 1));
+        RebuildSteps(Math.Min(activeStep, steps.Count - 1));
+    }
+
+    private void Delete(object sender, RoutedEventArgs e)
+    {
+        if (delete?.Invoke(this) == true) DialogResult = false;
     }
 
     private void Save(object sender, RoutedEventArgs e)
@@ -109,12 +121,11 @@ public partial class PetitionEditor : Window
             return;
         }
         CaptureStep();
-        var savedSteps = steps.Where(step => step.HasDetails).ToArray();
         Result = original with
         {
             Number = NumberBox.Text.Trim(), ReceivedText = ReceivedBox.Text.Trim(), Sender = SenderBox.Text.Trim(),
             Content = content, Category = CategoryBox.Text.Trim(),
-            Steps = savedSteps.Length == 0 ? new[] { new PetitionStep() } : savedSteps
+            Steps = steps.Where(step => step.HasDetails).ToArray()
         };
         DialogResult = true;
     }

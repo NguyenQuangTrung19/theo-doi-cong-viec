@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -27,8 +28,10 @@ public partial class MainWindow
             : $"Mở danh sách {Label.ToLowerInvariant()} ({Count})";
     }
 
-    private sealed record PetitionLine(Petition Item, bool Completed, DateOnly? Deadline, PetitionFilter Filter)
+    private sealed record PetitionLine(Petition Item, bool Completed, DateOnly? Deadline, PetitionFilter Filter) : ICheckableRow
     {
+        public string Id => Item.Id;
+        public RowCheck Check { get; } = new();
         public string Due => WorkItem.Format(Deadline);
         public string Received => Item.ReceivedText;
         public string Status => PetitionFilters.First(choice => choice.Value == Filter).Label;
@@ -41,6 +44,7 @@ public partial class MainWindow
 
     private void LoadPetitions(string? message = null, string? selectedId = null)
     {
+        UndoPetitionDeleteButton.Visibility = VisibleIf(store.HasDeletedPetitions());
         petitions = store.LoadPetitions();
         RefreshPetitions(selectedId);
         RefreshReminderAgenda();
@@ -89,9 +93,8 @@ public partial class MainWindow
                 (terms.Length == 0 || PetitionSearchMatches(row.Item, terms)))
             .OrderBy(row => row.Completed).ThenBy(row => row.Deadline ?? DateOnly.MaxValue)
             .ThenByDescending(row => row.Item.Received).ThenBy(row => row.NumberSort).ToArray();
-        selectedId ??= (PetitionGrid.SelectedItem as PetitionLine)?.Item.Id;
-        PetitionGrid.ItemsSource = result;
-        if (selectedId is not null) PetitionGrid.SelectedItem = result.FirstOrDefault(row => row.Item.Id == selectedId);
+        RefreshGridRows(PetitionGrid, result, selectedId, PetitionChecksChanged);
+        UpdatePetitionSelection();
         PetitionGridTotal.Text = $"{result.Length} / {petitions.Count} hồ sơ";
     }
 
@@ -124,30 +127,43 @@ public partial class MainWindow
         RefreshPetitionGrid();
     }
 
-    private void PetitionSelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        PetitionOpenButton.IsEnabled = PetitionGrid.SelectedItem is PetitionLine;
+    private void PetitionSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePetitionSelection();
+
+    private void PetitionChecksChanged(object? sender, PropertyChangedEventArgs e) => ChecksChanged(PetitionGrid, UpdatePetitionSelection);
+
+    private void UpdatePetitionSelection() =>
+        UpdateSelectionActions(PetitionGrid, PetitionOpenButton, PetitionDeleteButton, PetitionSelectionSummary, PetitionSelectAllBox);
+
+    private void TogglePetitionSelection(object sender, RoutedEventArgs e) => ToggleVisibleChecks(PetitionGrid, UpdatePetitionSelection);
 
     private void OpenSelectedPetition(object sender, RoutedEventArgs e)
     {
-        if (PetitionGrid.SelectedItem is PetitionLine row) EditPetition(row.Item);
+        if (RowToOpen(PetitionGrid) is PetitionLine row) EditPetition(row.Item);
+    }
+
+    private void DeleteSelectedPetition(object sender, RoutedEventArgs e)
+    {
+        var selected = DeletionRows<PetitionLine>(PetitionGrid).Select(row => row.Item).ToArray();
+        DeletePetitions(selected, this);
     }
 
     private void PetitionDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(PetitionGrid, e.OriginalSource as DependencyObject) is DataGridRow { Item: PetitionLine row })
+        if (DetailRow(PetitionGrid, e) is { Item: PetitionLine row })
             EditPetition(row.Item);
     }
 
     private void PetitionKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || PetitionGrid.SelectedItem is not PetitionLine row) return;
+        if (e.Key != Key.Enter || RowToOpen(PetitionGrid) is not PetitionLine row) return;
         e.Handled = true;
         EditPetition(row.Item);
     }
 
     private void EditPetition(Petition? item)
     {
-        var editor = new PetitionEditor(item, petitions, new SelectionCatalog(store)) { Owner = this };
+        var editor = new PetitionEditor(item, petitions, new SelectionCatalog(store),
+            item is null ? null : owner => DeletePetitions([item], owner)) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try
         {
@@ -156,6 +172,42 @@ public partial class MainWindow
             LoadPetitions(item is null ? "Đã thêm hồ sơ." : "Đã lưu thay đổi.", saved.Id);
         }
         catch (Exception error) { ReportFailure("Lưu hồ sơ đơn thư", error); }
+    }
+
+    private bool DeletePetitions(IReadOnlyList<Petition> selected, Window owner)
+    {
+        if (selected.Count == 0) return false;
+        const string action = "Xóa hồ sơ đơn thư";
+        const string consequence = "Các bước xử lý đi kèm cũng sẽ bị xóa.";
+        var first = selected[0];
+        var reference = first.Number.Length == 0 ? "Hồ sơ chưa có STT" : $"STT {first.Number}";
+        if (first.ReceivedText.Length > 0) reference += $" · Ngày nhận {first.ReceivedText}";
+        var confirmed = selected.Count == 1
+            ? ConfirmDeletion(owner, action, first.Content, reference, consequence)
+            : ConfirmDeletion(owner, action, $"Xóa {selected.Count} hồ sơ đơn thư đã chọn?\n\n{consequence}");
+        if (!confirmed) return false;
+
+        int deleted;
+        try { deleted = store.DeletePetitions(selected.Select(item => item.Id)); }
+        catch (Exception error) { ReportFailure(action, error, owner); return false; }
+        try
+        {
+            LoadPetitions($"Đã xóa {deleted} hồ sơ đơn thư.");
+            if (!PetitionsPage.IsVisible) FooterText.Text = PetitionFooter.Text;
+        }
+        catch (Exception error) { ReportFailure("Cập nhật danh sách đơn thư", error, owner); }
+        return true;
+    }
+
+    private void UndoPetitionDeletion(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var restored = store.UndoPetitionDeletion();
+            LoadPetitions($"Đã khôi phục {restored} hồ sơ đơn thư.");
+            if (!PetitionsPage.IsVisible) FooterText.Text = PetitionFooter.Text;
+        }
+        catch (Exception error) { ReportFailure("Hoàn tác xóa hồ sơ", error); }
     }
 
     private async void ImportPetitions(object sender, RoutedEventArgs e)
@@ -203,6 +255,7 @@ public partial class MainWindow
         Verification.Require(PetitionGrid.Items.Cast<PetitionLine>().Any(row => row.Item.Id == sample.Id), "unaccented petition search");
         PetitionSearch.Clear();
         Verification.Require(PetitionGrid.Items.Count == petitions.Count, "petition grid displays all imported dossiers");
+        Verification.VerifySelectionCheckboxes(PetitionGrid, PetitionSelectAllBox, PetitionSelectionSummary, () => RefreshPetitions());
         if (petitions.Select(item => item.Received).FirstOrDefault(date => date.HasValue) is { } received)
         {
             var start = new DateOnly(received.Year, received.Month, 1);

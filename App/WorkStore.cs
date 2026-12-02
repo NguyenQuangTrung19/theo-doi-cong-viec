@@ -23,6 +23,9 @@ internal sealed class WorkStore(string path)
             CREATE TABLE IF NOT EXISTS petitions (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS changes (sequence INTEGER PRIMARY KEY, item_id TEXT NOT NULL, moment TEXT NOT NULL, action TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS work_items_deleted (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS petitions_deleted (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS changes_deleted (sequence INTEGER PRIMARY KEY, item_id TEXT NOT NULL, moment TEXT NOT NULL, action TEXT NOT NULL);
             INSERT OR IGNORE INTO settings VALUES ('schema', $version);
             INSERT OR IGNORE INTO settings VALUES ('seeded', 'true');
             """;
@@ -91,6 +94,12 @@ internal sealed class WorkStore(string path)
         command.ExecuteNonQuery();
     }
 
+    public int DeletePetitions(IEnumerable<string> ids) => DeleteRecords(ids, "petitions");
+
+    public bool HasDeletedPetitions() => HasDeletedRecords("petitions");
+
+    public int UndoPetitionDeletion() => UndoDeletion("petitions");
+
     private static void AddPetitionParameters(SqliteCommand command, Petition petition)
     {
         command.Parameters.AddWithValue("$id", petition.Id);
@@ -118,6 +127,77 @@ internal sealed class WorkStore(string path)
             : item.Origin != previous.Origin ? $"Đổi nguồn nhiệm vụ thành {item.OriginLabel}" : "Cập nhật thông tin nhiệm vụ";
         AddHistory(connection, transaction, item.Id, action);
         transaction.Commit();
+    }
+
+    public int DeleteWork(IEnumerable<string> ids) => DeleteRecords(ids, "work_items", """
+        DELETE FROM changes_deleted;
+        INSERT INTO changes_deleted (sequence, item_id, moment, action)
+        SELECT sequence, item_id, moment, action FROM changes WHERE item_id IN (SELECT id FROM work_items_deleted);
+        DELETE FROM changes WHERE item_id IN (SELECT id FROM work_items_deleted);
+        """);
+
+    public bool HasDeletedWork() => HasDeletedRecords("work_items");
+
+    public int UndoWorkDeletion() => UndoDeletion("work_items", """
+        INSERT INTO changes (item_id, moment, action)
+        SELECT item_id, moment, action FROM changes_deleted ORDER BY sequence;
+        DELETE FROM changes_deleted;
+        """);
+
+    private int DeleteRecords(IEnumerable<string> ids, string table, string saveHistory = "")
+    {
+        using var connection = Open(path);
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+        command.CommandText = $"SELECT EXISTS(SELECT 1 FROM {table} WHERE id IN (SELECT value FROM json_each($ids)))";
+        if ((long)command.ExecuteScalar()! == 0) return 0;
+
+        command.CommandText = $"""
+            DELETE FROM {table}_deleted;
+            INSERT INTO {table}_deleted (id, source_key, payload)
+            SELECT id, source_key, payload FROM {table} WHERE id IN (SELECT value FROM json_each($ids));
+            {saveHistory}
+            DELETE FROM {table} WHERE id IN (SELECT id FROM {table}_deleted);
+            SELECT changes();
+            """;
+        var deleted = (long)command.ExecuteScalar()!;
+        transaction.Commit();
+        return (int)deleted;
+    }
+
+    private bool HasDeletedRecords(string table)
+    {
+        using var connection = Open(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT EXISTS(SELECT 1 FROM {table}_deleted)";
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
+    private int UndoDeletion(string table, string restoreHistory = "")
+    {
+        using var connection = Open(path);
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT COUNT(*) FROM {table}_deleted";
+        var count = (int)(long)command.ExecuteScalar()!;
+        if (count == 0) return 0;
+
+        command.CommandText = $"""
+            INSERT INTO {table} (id, source_key, payload)
+            SELECT id, source_key, payload FROM {table}_deleted;
+            {restoreHistory}
+            DELETE FROM {table}_deleted;
+            """;
+        try { command.ExecuteNonQuery(); }
+        catch (SqliteException error) when (error.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException("Có mục đã tồn tại trong danh sách. Đợt xóa vẫn được giữ nguyên để hoàn tác.", error);
+        }
+        transaction.Commit();
+        return count;
     }
 
     public IReadOnlyList<string> History(string itemId)

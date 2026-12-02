@@ -13,15 +13,19 @@ public partial class WorkEditor : Window
     private readonly WorkItem draft;
     private readonly IReadOnlyList<WorkItem> choices;
     private readonly SelectionCatalog catalog;
+    private readonly Func<Window, bool>? delete;
     private bool initializing = true;
     internal WorkItem? Result { get; private set; }
 
-    internal WorkEditor(WorkItem? item, WorkScope scope, WorkOrigin origin, IReadOnlyList<WorkItem> related, IReadOnlyList<string> history, IReadOnlyList<WorkItem> choices, SelectionCatalog catalog)
+    internal WorkEditor(WorkItem? item, WorkScope scope, WorkOrigin origin, IReadOnlyList<WorkItem> related, IReadOnlyList<string> history,
+        IReadOnlyList<WorkItem> choices, SelectionCatalog catalog, Func<Window, bool>? delete = null)
     {
         this.choices = choices;
         this.catalog = catalog;
+        this.delete = delete;
         draft = item ?? new WorkItem { Scope = scope, Origin = origin, Issued = WorkItem.Today };
         InitializeComponent();
+        DeleteButton.Visibility = delete is null ? Visibility.Collapsed : Visibility.Visible;
         Title = EditorHeading.Text = item is null ? "Thêm nhiệm vụ" : "Chi tiết nhiệm vụ";
         SourceText.Text = draft.SourceLabel;
         TitleBox.Text = draft.Title;
@@ -71,6 +75,11 @@ public partial class WorkEditor : Window
     {
         DoneBox.Text = WorkItem.Format(WorkItem.Today);
         StateBox.SelectedIndex = (int)WorkState.Active;
+    }
+
+    private void Delete(object sender, RoutedEventArgs e)
+    {
+        if (delete?.Invoke(this) == true) DialogResult = false;
     }
 
     private void Save(object sender, RoutedEventArgs e)

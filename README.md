@@ -14,6 +14,12 @@
 | 6. Nhắc việc | Mở **Nhắc việc → Thử thông báo** để kiểm tra. | Bấm **X** hoặc thu nhỏ sẽ đưa ứng dụng xuống khay hệ thống. Chọn **Thoát** ở khay để dừng nhắc việc. |
 | 7. Sao lưu và chuyển máy | Vào **Dữ liệu → Tạo bản sao lưu**. Trên máy nhận, chọn **Khôi phục từ bản sao**. | Lưu cả nhiệm vụ và đơn thư trong tệp `.db`. Khi khôi phục, nội dung trong bản sao sẽ thay thế dữ liệu hiện tại trên máy nhận. |
 
+Trong danh sách **Nhiệm vụ** hoặc **Đơn thư**, bấm vùng ô tích ở đầu mỗi dòng cần xóa. Các dấu tích được giữ khi cuộn hoặc bấm vào nội dung của dòng. Ô trên tiêu đề tích tất cả dòng khớp bộ lọc hiện tại. Bấm lại khi đã tích hết để bỏ tích. Khi còn ô đã tích, nút xóa dùng đúng các dòng đã tích. Khi chưa tích ô nào, bạn vẫn có thể chọn dòng bằng **Ctrl** hoặc **Shift**. Bấm **Xóa nhiệm vụ** hoặc **Xóa hồ sơ**, xem số mục sẽ xóa rồi xác nhận. Để xóa một mục, cũng có thể dùng nút xóa trong cửa sổ chi tiết. Khi xóa nhiệm vụ, ứng dụng xóa cả lịch sử thay đổi. Khi xóa hồ sơ, ứng dụng xóa cả các bước xử lý. Dữ liệu trong tệp Excel gốc vẫn có thể nhập lại.
+
+Bấm **Hoàn tác xóa nhiệm vụ** hoặc **Hoàn tác xóa hồ sơ** ở cuối cửa sổ để khôi phục cả đợt xóa gần nhất của mỗi loại. Lịch sử nhiệm vụ và các bước xử lý của hồ sơ được khôi phục cùng bản ghi. Mỗi lần xóa mới thay thế đợt có thể hoàn tác trước đó của cùng loại. Bạn vẫn có thể hoàn tác sau khi mở lại ứng dụng.
+
+Để chỉ xóa một bước xử lý, mở hồ sơ, chọn bước cần xóa, bấm **Xóa bước** rồi **Lưu hồ sơ**. Để xóa một mục trong danh sách gợi ý, bấm **Sửa** cạnh ô tương ứng, chọn mục, bấm **Xóa lựa chọn** rồi **Lưu danh sách**.
+
 ## Định dạng Excel
 
 - **Nhiệm vụ** dùng sheet `DANH_SACH_CONG_VIEC` cho đơn vị hoặc `DSCV VPĐU` cho văn phòng. Tiêu đề **Nội dung công việc** nằm ở ô D3, dữ liệu từ dòng 4. Cột B là số văn bản, C ngày ban hành, D nội dung, E nhóm công việc, F phụ trách, G hạn hoàn thành, H ngày hoàn thành, I trạng thái, K kết quả và L ghi chú. Dùng dấu `+` để ngăn cách nhiều người phụ trách.
