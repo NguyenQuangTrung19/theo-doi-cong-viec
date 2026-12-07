@@ -311,13 +311,24 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
     {
         CheckOtherFile(backup);
         using var source = Open(backup, SqliteOpenMode.ReadOnly);
+        ValidateBackup(source);
+        using (var destination = Open(path)) source.BackupDatabase(destination);
+        Initialize();
+    }
+
+    internal void ValidateBackup()
+    {
+        using var source = Open(path, SqliteOpenMode.ReadOnly);
+        ValidateBackup(source);
+    }
+
+    private static void ValidateBackup(SqliteConnection source)
+    {
         using var check = source.CreateCommand();
         check.CommandText = "PRAGMA quick_check";
         if (!string.Equals(check.ExecuteScalar() as string, "ok", StringComparison.Ordinal) || ReadSetting(source, "schema") != AppVersion)
             throw new InvalidDataException("Tệp đã chọn không phải bản sao lưu hợp lệ của ứng dụng.");
         _ = ReadSetting(source, "seeded") ?? throw new InvalidDataException("Bản sao lưu thiếu thông tin khởi tạo.");
-        using (var destination = Open(path)) source.BackupDatabase(destination);
-        Initialize();
     }
 
     private void CheckOtherFile(string other)

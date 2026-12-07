@@ -12,24 +12,36 @@ namespace DangUy;
 
 internal sealed record SharedAddress(IPAddress Address, string Label);
 
-internal sealed record ShareInvite(string Address, int Port, string Fingerprint, string Key)
+internal sealed record ShareInvite(string Address, int Port, string Fingerprint, string Key, string? DataKey = null)
 {
     private const string Prefix = "DANGUY1-";
+    private const string CloudPrefix = "DANGUY-CLOUD1-";
     internal const int DefaultPort = 46731;
-    internal Uri Url => new($"https://{Address}:{Port}/v1/data");
+    internal bool IsCloud => DataKey is not null;
+    internal Uri Url => IsCloud ? new($"https://{Address}/v1/database") : new($"https://{Address}:{Port}/v1/data");
 
-    internal string Encode() => Prefix + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(this));
+    internal string Encode() => (IsCloud ? CloudPrefix : Prefix) + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(this));
 
     internal static ShareInvite Parse(string code)
     {
         code = code.Trim();
         try
         {
-            if (code.Length > 1500 || !code.StartsWith(Prefix, StringComparison.Ordinal)) throw new FormatException();
-            var invite = JsonSerializer.Deserialize<ShareInvite>(Convert.FromBase64String(code[Prefix.Length..]));
-            if (invite is null || !IPAddress.TryParse(invite.Address, out var address) || !IsPrivateAddress(address) ||
-                invite.Port is < 1024 or > 65535 || Convert.FromHexString(invite.Fingerprint).Length != 32 ||
-                Convert.FromHexString(invite.Key).Length != 32) throw new FormatException();
+            var cloud = code.StartsWith(CloudPrefix, StringComparison.Ordinal);
+            var prefix = cloud ? CloudPrefix : Prefix;
+            if (code.Length > 1500 || !code.StartsWith(prefix, StringComparison.Ordinal)) throw new FormatException();
+            var invite = JsonSerializer.Deserialize<ShareInvite>(Convert.FromBase64String(code[prefix.Length..]));
+            if (invite is null || Convert.FromHexString(invite.Key).Length != 32 || cloud != invite.IsCloud)
+                throw new FormatException();
+            if (cloud)
+            {
+                if (!IsCloudHost(invite.Address) || invite.Port != 443 ||
+                    Convert.FromHexString(invite.DataKey!).Length != 32 ||
+                    invite.Key.Equals(invite.DataKey, StringComparison.OrdinalIgnoreCase)) throw new FormatException();
+            }
+            else if (!IPAddress.TryParse(invite.Address, out var address) || !IsPrivateAddress(address) ||
+                invite.Port is < 1024 or > 65535 || Convert.FromHexString(invite.Fingerprint).Length != 32)
+                throw new FormatException();
             return invite;
         }
         catch (Exception error) when (error is ArgumentException or FormatException or JsonException)
@@ -37,6 +49,11 @@ internal sealed record ShareInvite(string Address, int Port, string Fingerprint,
             throw new InvalidOperationException("Mã kết nối không hợp lệ. Hãy sao chép lại mã từ máy chủ.");
         }
     }
+
+    internal static bool IsCloudHost(string? host) =>
+        host is not null && Uri.CheckHostName(host) == UriHostNameType.Dns &&
+        host.EndsWith(".workers.dev", StringComparison.OrdinalIgnoreCase) && host.Count(character => character == '.') == 3 &&
+        host.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '.');
 
     internal static IReadOnlyList<SharedAddress> AvailableAddresses() =>
         NetworkInterface.GetAllNetworkInterfaces().Where(adapter => adapter.OperationalStatus == OperationalStatus.Up)

@@ -1,0 +1,11 @@
+{
+  "name": "danguy-cloud-data",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "node deploy.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}

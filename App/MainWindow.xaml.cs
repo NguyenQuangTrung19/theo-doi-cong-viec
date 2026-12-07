@@ -603,12 +603,18 @@ public partial class MainWindow : Window
         catch (Exception error) { ReportFailure("Xuất bảng tính", error); }
     }
 
-    private void MakeBackup(object sender, RoutedEventArgs e)
+    private async void MakeBackup(object sender, RoutedEventArgs e)
     {
-        if (sharing?.Remote is not null) return;
+        var cloud = sharing?.Remote as CloudWorkStore;
+        if (sharing?.Remote is not null && cloud is null) return;
         var dialog = new SaveFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db", FileName = $"Sao-luu-cong-viec-{today:yyyy-MM-dd}.db" };
         if (dialog.ShowDialog(this) != true) return;
-        try { localStore.Backup(dialog.FileName); FooterText.Text = "Đã tạo bản sao lưu dữ liệu."; }
+        try
+        {
+            if (cloud is null) localStore.Backup(dialog.FileName);
+            else await cloud.BackupAsync(dialog.FileName);
+            FooterText.Text = "Đã tạo bản sao lưu dữ liệu.";
+        }
         catch (Exception error) { ReportFailure("Tạo bản sao lưu", error); }
     }
 

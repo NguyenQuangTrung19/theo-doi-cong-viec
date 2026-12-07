@@ -11,16 +11,17 @@ using System.Threading.Tasks;
 
 namespace DangUy;
 
-internal sealed class RemoteWorkStore : IWorkStore, IDisposable
+internal sealed class RemoteWorkStore : ISharedWorkStore
 {
     private readonly HttpClient client;
     private readonly Guid device;
     private readonly SemaphoreSlim requests = new(1);
     private volatile ShareSnapshot snapshot = new([], [], false, false, new());
     private string? snapshotJson;
-    internal volatile string? ConnectionError;
-    internal bool HasSnapshot => Volatile.Read(ref snapshotJson) is not null;
-    internal ShareSnapshot Snapshot => snapshot;
+    private volatile string? connectionError;
+    public string? ConnectionError => connectionError;
+    public bool HasSnapshot => Volatile.Read(ref snapshotJson) is not null;
+    public ShareSnapshot Snapshot => snapshot;
 
     internal RemoteWorkStore(ShareInvite invite, Guid device)
     {
@@ -54,12 +55,7 @@ internal sealed class RemoteWorkStore : IWorkStore, IDisposable
     public int UndoPetitionDeletion() => Send(ShareOperation.UndoPetitions).Count;
     public void SetSetting(string key, string value) => Send(ShareOperation.SetOption, new ShareOption(key, value));
 
-    internal async Task<bool> RefreshAsync()
-    {
-        var previous = snapshot;
-        await ExchangeAsync(ShareOperation.Snapshot, null).ConfigureAwait(false);
-        return !ReferenceEquals(previous, snapshot);
-    }
+    public Task RefreshAsync() => ExchangeAsync(ShareOperation.Snapshot, null);
 
     private ShareResponse Send(ShareOperation operation, object? value = null) =>
         ExchangeAsync(operation, value).GetAwaiter().GetResult();
@@ -73,7 +69,7 @@ internal sealed class RemoteWorkStore : IWorkStore, IDisposable
             using var response = await client.PostAsJsonAsync("", request, SharedProtocol.Json).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                ConnectionError = "Mã kết nối đã thay đổi. Hãy xin mã mới từ máy chủ.";
+                connectionError = "Mã kết nối đã thay đổi. Hãy xin mã mới từ máy chủ.";
                 throw new InvalidOperationException(ConnectionError);
             }
             if (response.StatusCode != HttpStatusCode.OK && response.StatusCode != HttpStatusCode.Conflict &&
@@ -81,7 +77,7 @@ internal sealed class RemoteWorkStore : IWorkStore, IDisposable
                 throw new HttpRequestException($"Unexpected status {(int)response.StatusCode}.");
             var result = await response.Content.ReadFromJsonAsync<ShareResponse>(SharedProtocol.Json).ConfigureAwait(false)
                 ?? throw new JsonException();
-            ConnectionError = null;
+            connectionError = null;
             if (result.Error is { } error) throw new InvalidOperationException(error);
             if (result.Snapshot is { } data && data.GetRawText() is var raw && raw != snapshotJson)
             {
@@ -92,7 +88,7 @@ internal sealed class RemoteWorkStore : IWorkStore, IDisposable
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
         {
-            ConnectionError = "Không kết nối được máy chủ. Kiểm tra mạng riêng và ứng dụng đang mở trên máy chủ.";
+            connectionError = "Không kết nối được máy chủ. Kiểm tra mạng riêng và ứng dụng đang mở trên máy chủ.";
             throw new InvalidOperationException(ConnectionError, error);
         }
         finally { requests.Release(); }

@@ -420,6 +420,7 @@
               <Button x:Name="SharingSettingsButton" Content="Cấu hình kết nối" Click="ConfigureSharing" Margin="0,0,9,4" />
               <Button x:Name="CopyInviteButton" Content="Sao chép mã kết nối" Click="CopySharedInvite" Margin="0,0,9,4" Visibility="Collapsed" />
               <Button x:Name="RefreshSharedButton" Content="Tải lại dữ liệu" Click="ReloadSharedData" Margin="0,0,9,4" Visibility="Collapsed" />
+              <Button x:Name="SeedCloudButton" Content="Chuyển dữ liệu từ máy này" Click="SeedCloudData" Margin="0,0,9,4" Visibility="Collapsed" />
             </WrapPanel>
           </StackPanel></Border>
           <Border x:Name="ExcelCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
@@ -432,8 +433,8 @@
           </StackPanel></Border>
           <Border x:Name="BackupCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
             <TextBlock Text="Sao lưu dữ liệu" Style="{StaticResource SectionTitle}" />
-            <TextBlock Text="Lưu một bản sao để chuyển máy hoặc khôi phục dữ liệu đã lưu." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
-            <WrapPanel><Button Content="Tạo bản sao lưu" Click="MakeBackup" Margin="0,0,9,4" /><Button Content="Khôi phục từ bản sao" Click="RestoreBackup" Margin="0,0,0,4" /></WrapPanel>
+            <TextBlock x:Name="BackupHelp" Text="Lưu một bản sao để chuyển máy hoặc khôi phục dữ liệu đã lưu." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
+            <WrapPanel><Button x:Name="BackupButton" Content="Tạo bản sao lưu" Click="MakeBackup" Margin="0,0,9,4" /><Button x:Name="RestoreBackupButton" Content="Khôi phục từ bản sao" Click="RestoreBackup" Margin="0,0,0,4" /></WrapPanel>
           </StackPanel></Border>
           <Border Style="{StaticResource Card}"><StackPanel>
             <TextBlock Text="Thông báo nhắc việc" Style="{StaticResource SectionTitle}" />

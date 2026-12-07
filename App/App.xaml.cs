@@ -23,9 +23,13 @@ public partial class App : Application
 
         try
         {
-            if (e.Args is ["--verify", var original, var folder, ..] && e.Args.Length <= 4)
+            if (e.Args is ["--verify" or "--verify-cloud", var original, var folder, ..] && e.Args.Length <= 4)
             {
-                try { Verification.Run(original, folder, e.Args.Length == 4 ? e.Args[3] : null); Shutdown(); }
+                try
+                {
+                    Verification.Run(original, folder, e.Args.Length == 4 ? e.Args[3] : null, verifyCloud: e.Args[0] == "--verify-cloud");
+                    Shutdown();
+                }
                 catch (Exception error) { File.WriteAllText(Path.Combine(folder, "verification.log"), error.ToString()); Shutdown(1); }
                 return;
             }

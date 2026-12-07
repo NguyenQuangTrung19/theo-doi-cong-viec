@@ -41,6 +41,10 @@ Giữ máy chủ bật và ứng dụng đang chạy, có thể thu nhỏ xuốn
 
 Nếu máy thứ hai chưa kết nối được, kiểm tra hai máy có liên lạc qua VPN và ứng dụng trên máy chủ có hiện đúng địa chỉ VPN. Nếu tường lửa chặn kết nối, quản trị viên có thể cho phép TCP tới cổng hiển thị trong ứng dụng từ các thiết bị được cấp quyền trên VPN. Để thu hồi mã cũ, chuyển máy chủ về **Dùng dữ liệu trên máy này**, bật chia sẻ lại và gửi mã mới.
 
+## Dùng chung qua Cloudflare
+
+Từ bản 1.9.0, chọn **Dữ liệu → Cấu hình kết nối → Kết nối qua Cloudflare** để hai máy cùng làm việc qua Internet, kể cả khi một máy tắt. Dữ liệu được mã hóa trước khi gửi tới Cloudflare D1. [Triển khai, kết nối và chuyển dữ liệu cũ](Cloudflare/README.md)
+
 ## Tạo bản chạy từ mã nguồn
 
 Cài .NET SDK 10 trên Windows, rồi chạy từ thư mục gốc của kho:

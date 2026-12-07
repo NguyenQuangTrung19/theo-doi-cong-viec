@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace DangUy;
 
@@ -19,4 +21,12 @@ internal interface IWorkStore
     int UndoPetitionDeletion();
     string? GetSetting(string key);
     void SetSetting(string key, string value);
+}
+
+internal interface ISharedWorkStore : IWorkStore, IDisposable
+{
+    string? ConnectionError { get; }
+    bool HasSnapshot { get; }
+    ShareSnapshot Snapshot { get; }
+    Task RefreshAsync();
 }

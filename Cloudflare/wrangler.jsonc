@@ -1,0 +1,14 @@
+{
+  "name": "danguy-data",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "danguy-data",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

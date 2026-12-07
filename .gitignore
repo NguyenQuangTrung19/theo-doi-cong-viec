@@ -26,3 +26,7 @@
 .env
 .env.*
 /.vs/
+/Cloudflare/.wrangler/
+/Cloudflare/node_modules/
+/Cloudflare/.dev.vars*
+/Cloudflare/deployment/

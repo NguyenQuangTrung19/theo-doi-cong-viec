@@ -21,7 +21,7 @@ public partial class SharingDialog : Window
             ?? addresses.FirstOrDefault();
         PortBox.Text = (session.Host?.Invite.Port ?? ShareInvite.DefaultPort).ToString(CultureInfo.InvariantCulture);
         InviteBox.Password = session.Client?.Encode() ?? "";
-        ModeBox.SelectedIndex = session.Client is not null ? 2 : session.Host is not null ? 1 : 0;
+        ModeBox.SelectedIndex = session.Client?.IsCloud == true ? 3 : session.Client is not null ? 2 : session.Host is not null ? 1 : 0;
     }
 
     private void ModeChanged(object sender, SelectionChangedEventArgs e)
@@ -29,11 +29,12 @@ public partial class SharingDialog : Window
         if (HostPanel is null) return;
         var mode = ModeBox.SelectedIndex;
         HostPanel.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
-        ClientPanel.Visibility = mode == 2 ? Visibility.Visible : Visibility.Collapsed;
+        ClientPanel.Visibility = mode is 2 or 3 ? Visibility.Visible : Visibility.Collapsed;
         ModeHelp.Text = mode switch
         {
             1 => "Máy này giữ dữ liệu và cần mở ứng dụng khi máy khác sử dụng. Với hai nơi khác nhau, hãy chọn địa chỉ VPN của máy này.",
             2 => "Kết nối hai máy vào cùng mạng riêng (VPN), rồi nhập mã do máy chủ cung cấp.",
+            3 => "Dán mã Cloudflare được cấp cho bộ dữ liệu dùng chung. Hai máy chỉ cần kết nối Internet.",
             _ => "Mở bộ dữ liệu lưu trên máy này."
         };
         ErrorText.Visibility = Visibility.Collapsed;
@@ -55,7 +56,14 @@ public partial class SharingDialog : Window
                     throw new InvalidOperationException("Nhập số cổng từ 1024 đến 65535.");
                 await session.HostAsync(address.Address, port);
             }
-            else if (mode == 2) await session.JoinAsync(ShareInvite.Parse(InviteBox.Password));
+            else if (mode is 2 or 3)
+            {
+                var invite = ShareInvite.Parse(InviteBox.Password);
+                if (invite.IsCloud != (mode == 3))
+                    throw new InvalidOperationException(invite.IsCloud ? "Hãy chọn Kết nối qua Cloudflare cho mã này." :
+                        "Hãy chọn Kết nối đến máy chủ cho mã này.");
+                await session.JoinAsync(invite);
+            }
             else await session.UseLocalAsync();
             applying = false;
             DialogResult = true;

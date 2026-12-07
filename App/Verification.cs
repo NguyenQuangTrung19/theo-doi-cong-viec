@@ -16,7 +16,7 @@ namespace DangUy;
 
 internal static partial class Verification
 {
-    public static void Run(string workbook, string output, string? petitionWorkbook)
+    public static void Run(string workbook, string output, string? petitionWorkbook, bool verifyCloud = false)
     {
         var source = WorkbookData.Read(workbook);
 
@@ -51,6 +51,8 @@ internal static partial class Verification
         VerifyStatisticsReports(output);
         System.Threading.Tasks.Task.Run(() => VerifySharedData(output)).GetAwaiter().GetResult();
         VerifySharingUi(output);
+        if (verifyCloud)
+            System.Threading.Tasks.Task.Run(() => VerifyCloudData(output)).GetAwaiter().GetResult();
 
         database.Save(fixture, null);
         var backup = Path.Combine(output, $"backup-{Guid.NewGuid():N}.db");
@@ -129,6 +131,7 @@ internal static partial class Verification
         File.WriteAllText(Path.Combine(output, "verification.log"), $"Passed: empty database, no embedded data, Excel import of {source.Count} tasks, reimport, task status, history, backup/restore, Excel export, dashboard and filters.\nPassed: task and petition deadline bands, reminder navigation, separate filtering, tray popup, preview, dismissal, and daily acknowledgment." +
             "\nPassed: statistics report selections, totals, PDF pagination, and editable DOCX structure for tasks and petitions." +
             "\nPassed: shared Windows host, two authenticated clients, concurrent edit protection, and reconnect after restart." +
+            (verifyCloud ? "\nPassed: Cloudflare D1 emulator, encrypted migration, both devices working independently, concurrent changes and backup." : "") +
             "\nPassed: row-header selection checkboxes, bulk deletion and undo for tasks and petitions, history restoration, and Excel reimport." +
             (petitionCount is null ? "" : $"\nPassed: Excel import of {petitionCount} petitions, reimport, editor, deleting the last processing step, legacy backup restore, dashboard and filters."));
     }

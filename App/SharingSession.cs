@@ -15,7 +15,7 @@ internal sealed class SharingSession : IAsyncDisposable
     private SharedDataServer? server;
 
     internal WorkStore Local { get; }
-    internal RemoteWorkStore? Remote { get; private set; }
+    internal ISharedWorkStore? Remote { get; private set; }
     internal IWorkStore Store => (IWorkStore?)Remote ?? Local;
     internal ShareHostConfig? Host => profile.Host;
     internal ShareInvite? Client => profile.Client;
@@ -35,7 +35,7 @@ internal sealed class SharingSession : IAsyncDisposable
 
     internal async Task StartAsync()
     {
-        if (Client is { } invite) Remote = new RemoteWorkStore(invite, profile.Device);
+        if (Client is { } invite) Remote = Connect(invite);
         if (Host is not { } host) return;
         try { server = await SharedDataServer.StartAsync(Local, host); }
         catch (Exception error) { HostError = $"Chưa mở được máy chủ tại {host.Invite.Address}:{host.Invite.Port}. {error.Message}"; }
@@ -55,7 +55,7 @@ internal sealed class SharingSession : IAsyncDisposable
 
     internal async Task JoinAsync(ShareInvite invite)
     {
-        var next = new RemoteWorkStore(invite, profile.Device);
+        var next = Connect(invite);
         try
         {
             await next.RefreshAsync();
@@ -73,7 +73,11 @@ internal sealed class SharingSession : IAsyncDisposable
         HostError = null;
     }
 
-    private async Task ReplaceConnections(SharedDataServer? nextServer, RemoteWorkStore? nextRemote)
+    private ISharedWorkStore Connect(ShareInvite invite) => invite.IsCloud
+        ? new CloudWorkStore(invite, profile.Device)
+        : new RemoteWorkStore(invite, profile.Device);
+
+    private async Task ReplaceConnections(SharedDataServer? nextServer, ISharedWorkStore? nextRemote)
     {
         var previous = server;
         server = nextServer;
