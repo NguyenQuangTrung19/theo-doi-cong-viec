@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -13,16 +14,20 @@ public partial class PetitionEditor : Window
     private readonly SelectionCatalog catalog;
     private readonly IReadOnlyList<Petition> choices;
     private readonly Func<Window, bool>? delete;
+    private readonly Func<Petition, Task>? persist;
+    private bool saving;
     private int activeStep = -1;
     private bool updatingSteps;
 
     internal Petition? Result { get; private set; }
 
-    internal PetitionEditor(Petition? petition, IReadOnlyList<Petition> choices, SelectionCatalog catalog, Func<Window, bool>? delete = null)
+    internal PetitionEditor(Petition? petition, IReadOnlyList<Petition> choices, SelectionCatalog catalog,
+        Func<Window, bool>? delete = null, Func<Petition, Task>? persist = null)
     {
         this.catalog = catalog;
         this.choices = choices;
         this.delete = delete;
+        this.persist = persist;
         original = petition ?? new Petition();
         steps = petition is null ? original.Steps.ToList() : original.Steps.Where(step => step.HasDetails).ToList();
 
@@ -111,7 +116,7 @@ public partial class PetitionEditor : Window
         if (delete?.Invoke(this) == true) DialogResult = false;
     }
 
-    private void Save(object sender, RoutedEventArgs e)
+    private async void Save(object sender, RoutedEventArgs e)
     {
         var content = ContentBox.Text.Trim();
         if (content.Length == 0)
@@ -121,12 +126,28 @@ public partial class PetitionEditor : Window
             return;
         }
         CaptureStep();
-        Result = original with
+        var result = original with
         {
             Number = NumberBox.Text.Trim(), ReceivedText = ReceivedBox.Text.Trim(), Sender = SenderBox.Text.Trim(),
             Content = content, Category = CategoryBox.Text.Trim(),
             Steps = steps.Where(step => step.HasDetails).ToArray()
         };
+        if (persist is not null)
+        {
+            saving = true;
+            IsEnabled = false;
+            ValidationText.Text = "Đang lưu hồ sơ…";
+            try { await persist(result); }
+            catch (Exception error) { ValidationText.Text = error.Message; return; }
+            finally { saving = false; IsEnabled = true; }
+        }
+        Result = result;
         DialogResult = true;
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (saving) e.Cancel = true;
+        base.OnClosing(e);
     }
 }

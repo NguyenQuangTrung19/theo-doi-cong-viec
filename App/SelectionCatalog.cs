@@ -10,7 +10,7 @@ namespace DangUy;
 
 internal enum SelectionList { WorkCategory, UnitOwner, OfficeOwner, PetitionCategory, PetitionProgress }
 
-internal sealed class SelectionCatalog(WorkStore store)
+internal sealed class SelectionCatalog(IWorkStore store)
 {
     private sealed record Changes(string[] Added, string[] Hidden);
     internal static readonly StringComparer Equality = StringComparer.OrdinalIgnoreCase;
@@ -25,6 +25,14 @@ internal sealed class SelectionCatalog(WorkStore store)
     };
 
     private static string Key(SelectionList list) => $"selection:{list}";
+    internal static readonly string[] SharedKeys = Enum.GetValues<SelectionList>().Select(Key).ToArray();
+
+    internal static void Validate(string value)
+    {
+        if (JsonSerializer.Deserialize<Changes>(value, SharedProtocol.Json) is not { } changes ||
+            changes.Added.Any(string.IsNullOrWhiteSpace) || changes.Hidden.Any(string.IsNullOrWhiteSpace))
+            throw new JsonException();
+    }
 
     private Changes Load(SelectionList list)
     {

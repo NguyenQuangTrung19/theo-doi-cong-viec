@@ -11,7 +11,7 @@ public partial class MainWindow
     private DateFilter? workDates;
     private DateFilter? petitionDates;
 
-    private bool MatchesWorkDates(WorkItem item) => workDates is not { } filter || filter.Matches(filter.Field switch
+    private static bool MatchesWorkDates(WorkItem item, DateFilter? filter) => filter is null || filter.Matches(filter.Field switch
     {
         DateField.Issued => item.Issued,
         DateField.Completed => item.Completed,

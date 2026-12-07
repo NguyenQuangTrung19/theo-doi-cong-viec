@@ -1,0 +1,22 @@
+using System.Collections.Generic;
+
+namespace DangUy;
+
+internal interface IWorkStore
+{
+    IReadOnlyList<WorkItem> Load();
+    IReadOnlyList<Petition> LoadPetitions();
+    IReadOnlyList<string> History(string itemId);
+    int Import(IEnumerable<WorkItem> items);
+    int ImportPetitions(IEnumerable<Petition> items);
+    void Save(WorkItem item, WorkItem? previous);
+    void SavePetition(Petition item, Petition? previous);
+    int DeleteWork(IReadOnlyList<WorkItem> items);
+    int DeletePetitions(IReadOnlyList<Petition> items);
+    bool HasDeletedWork();
+    bool HasDeletedPetitions();
+    int UndoWorkDeletion();
+    int UndoPetitionDeletion();
+    string? GetSetting(string key);
+    void SetSetting(string key, string value);
+}

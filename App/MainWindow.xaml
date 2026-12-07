@@ -137,7 +137,7 @@
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="3,0,1,0">
           <Border Background="{StaticResource SidebarLine}" Height="1" Margin="0,0,0,11" />
-          <TextBlock Text="Dữ liệu lưu trên máy" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" />
+          <TextBlock x:Name="SourceStatus" Text="Dữ liệu lưu trên máy" TextWrapping="Wrap" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" />
           <TextBlock Text="Múi giờ Việt Nam" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
           <TextBlock x:Name="VersionText" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
         </StackPanel>
@@ -151,9 +151,14 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel>
           <TextBlock x:Name="DateHeading" Foreground="{StaticResource Muted}" FontSize="13" FontWeight="SemiBold" />
-          <TextBlock x:Name="PageHeading" Style="{StaticResource Display}" Text="Tổng quan công việc" Margin="0,4,0,0" />
+          <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,4,0,0">
+            <TextBlock x:Name="PageHeading" Style="{StaticResource Display}" Text="Tổng quan công việc" />
+          </Viewbox>
         </StackPanel>
-        <Button x:Name="NewButton" Grid.Column="1" Style="{StaticResource Primary}" local:ButtonIcon.Glyph="{StaticResource IconPlus}" Content="Thêm nhiệm vụ" Click="NewTask" VerticalAlignment="Bottom" Margin="5,0,0,3" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="5,0,0,3">
+          <Button x:Name="ReportButton" local:ButtonIcon.Glyph="{StaticResource IconFileDown}" Content="Xuất báo cáo" Click="OpenStatisticsReport" Margin="0,0,8,0" />
+          <Button x:Name="NewButton" Style="{StaticResource Primary}" local:ButtonIcon.Glyph="{StaticResource IconPlus}" Content="Thêm nhiệm vụ" Click="NewTask" />
+        </StackPanel>
       </Grid>
 
       <Border x:Name="Filters" Grid.Row="1" Style="{StaticResource Card}" Padding="13,8" Margin="0,0,0,13">
@@ -408,7 +413,16 @@
 
       <ScrollViewer x:Name="DataPage" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="850" HorizontalAlignment="Stretch">
-          <Border Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
+          <Border x:Name="SharingCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
+            <TextBlock Text="Dùng chung dữ liệu" Style="{StaticResource SectionTitle}" />
+            <TextBlock x:Name="SharingStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel>
+              <Button x:Name="SharingSettingsButton" Content="Cấu hình kết nối" Click="ConfigureSharing" Margin="0,0,9,4" />
+              <Button x:Name="CopyInviteButton" Content="Sao chép mã kết nối" Click="CopySharedInvite" Margin="0,0,9,4" Visibility="Collapsed" />
+              <Button x:Name="RefreshSharedButton" Content="Tải lại dữ liệu" Click="ReloadSharedData" Margin="0,0,9,4" Visibility="Collapsed" />
+            </WrapPanel>
+          </StackPanel></Border>
+          <Border x:Name="ExcelCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
             <TextBlock Text="Nhập và xuất Excel" Style="{StaticResource SectionTitle}" />
             <TextBlock Text="Nhập từ mẫu hai sheet công việc. Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
             <WrapPanel>
@@ -416,7 +430,7 @@
               <Button local:ButtonIcon.Glyph="{StaticResource IconFileDown}" Content="Xuất danh sách Excel" Click="ExportWorkbook" Margin="0,0,0,4" />
             </WrapPanel>
           </StackPanel></Border>
-          <Border Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
+          <Border x:Name="BackupCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
             <TextBlock Text="Sao lưu dữ liệu" Style="{StaticResource SectionTitle}" />
             <TextBlock Text="Lưu một bản sao để chuyển máy hoặc khôi phục dữ liệu đã lưu." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
             <WrapPanel><Button Content="Tạo bản sao lưu" Click="MakeBackup" Margin="0,0,9,4" /><Button Content="Khôi phục từ bản sao" Click="RestoreBackup" Margin="0,0,0,4" /></WrapPanel>

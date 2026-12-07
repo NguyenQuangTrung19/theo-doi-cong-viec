@@ -22,8 +22,8 @@ public partial class MainWindow
 
     private void LoadReminderSettings()
     {
-        acknowledgedReminderDate = store.GetSetting(ReminderAcknowledgedKey);
-        NotificationsBox.IsChecked = store.GetSetting("notifications") != "off";
+        acknowledgedReminderDate = localStore.GetSetting(ReminderAcknowledgedKey);
+        NotificationsBox.IsChecked = localStore.GetSetting("notifications") != "off";
     }
 
     private void RefreshReminderAgenda()
@@ -96,7 +96,7 @@ public partial class MainWindow
         try
         {
             var enabled = NotificationsBox.IsChecked == true;
-            store.SetSetting("notifications", enabled ? "on" : "off");
+            localStore.SetSetting("notifications", enabled ? "on" : "off");
             if (enabled) NotifyIfDue();
             else CloseReminderNotice();
         }
@@ -108,7 +108,8 @@ public partial class MainWindow
     private void NotifyIfDue()
     {
         if (WorkItem.Today != today) Refresh();
-        if (verification || NotificationsBox.IsChecked != true || reminders.Length == 0 ||
+        if (verification || sharing?.Remote is { HasSnapshot: false } || sharing?.Remote?.ConnectionError is not null ||
+            NotificationsBox.IsChecked != true || reminders.Length == 0 ||
             reminderNotice is not null || acknowledgedReminderDate == ReminderDateKey) return;
         try { ShowReminderNotice(preview: false); }
         catch (Exception error) { FooterText.Text = $"Chưa mở được thông báo nhắc việc. {error.Message}"; }
@@ -135,7 +136,7 @@ public partial class MainWindow
             reminderNotice = null;
             if (notice.IsPreview) return;
             acknowledgedReminderDate = ReminderDateKey;
-            try { store.SetSetting(ReminderAcknowledgedKey, acknowledgedReminderDate); }
+            try { localStore.SetSetting(ReminderAcknowledgedKey, acknowledgedReminderDate); }
             catch (Exception error) { FooterText.Text = $"Chưa lưu được xác nhận nhắc việc. {error.Message}"; }
         };
         try { notice.Show(); }
@@ -157,7 +158,7 @@ public partial class MainWindow
     {
         var due = today.AddDays(2);
         var fixture = new Petition { Content = "Kiểm tra nhắc đơn thư", Steps = new[] { new PetitionStep { DeadlineText = WorkItem.Format(due) } } };
-        store.SavePetition(fixture);
+        localStore.SavePetition(fixture);
         LoadPetitions();
         ScopeBox.SelectedIndex = 1;
         OpenReminderPage();
@@ -181,10 +182,10 @@ public partial class MainWindow
         }));
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Verification.Require(opened, "clicking a petition reminder opens its detail form");
-        store.SavePetition(fixture with { Steps = new[] { fixture.Steps[0] with { Progress = "Hoàn thành" } } });
+        localStore.SavePetition(fixture with { Steps = new[] { fixture.Steps[0] with { Progress = "Hoàn thành" } } });
         LoadPetitions();
         Verification.Require(reminders.All(entry => entry.Item is not Petition petition || petition.Id != fixture.Id), "resolving a petition removes its reminder");
-        store.SavePetition(fixture);
+        localStore.SavePetition(fixture);
         LoadPetitions();
     }
 

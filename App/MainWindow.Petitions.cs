@@ -55,17 +55,23 @@ public partial class MainWindow
 
     private void RefreshPetitions(string? selectedId = null)
     {
-        petitionRows = petitions.Select(item =>
-        {
-            var completed = item.IsCompleted;
-            var deadline = item.Deadline;
-            return new PetitionLine(item, completed, deadline, PetitionStatus(completed, deadline));
-        }).Where(row => petitionDates is not { } filter || filter.Matches(filter.Field == DateField.Received ? row.Item.Received : row.Deadline)).ToArray();
+        petitionRows = PetitionRowsForDates(petitionDates).ToArray();
         PetitionMetrics.ItemsSource = PetitionFilters.Select(choice => new PetitionMetric(choice.Value,
             choice.Value == PetitionFilter.All ? "Tổng số hồ sơ" : choice.Label,
             petitionRows.Count(row => Petition.Matches(choice.Value, row.Completed, row.Deadline, today)),
             PetitionAccent(choice.Value))).ToArray();
         RefreshPetitionGrid(selectedId);
+    }
+
+    private IEnumerable<PetitionLine> PetitionRowsForDates(DateFilter? filter)
+    {
+        foreach (var item in petitions)
+        {
+            var deadline = item.Deadline;
+            if (filter is not null && !filter.Matches(filter.Field == DateField.Received ? item.Received : deadline)) continue;
+            var completed = item.IsCompleted;
+            yield return new PetitionLine(item, completed, deadline, PetitionStatus(completed, deadline));
+        }
     }
 
     private static Brush PetitionAccent(PetitionFilter status) => status switch
@@ -87,16 +93,23 @@ public partial class MainWindow
 
     private void RefreshPetitionGrid(string? selectedId = null)
     {
-        var filter = (PetitionStatusBox.SelectedItem as Choice<PetitionFilter>)?.Value ?? PetitionFilter.All;
-        var terms = WorkItem.SearchKey(PetitionSearch.Text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var result = petitionRows.Where(row => Petition.Matches(filter, row.Completed, row.Deadline, today) &&
-                (terms.Length == 0 || PetitionSearchMatches(row.Item, terms)))
-            .OrderBy(row => row.Completed).ThenBy(row => row.Deadline ?? DateOnly.MaxValue)
-            .ThenByDescending(row => row.Item.Received).ThenBy(row => row.NumberSort).ToArray();
+        var result = FilteredPetitionRows().ToArray();
         RefreshGridRows(PetitionGrid, result, selectedId, PetitionChecksChanged);
         UpdatePetitionSelection();
         PetitionGridTotal.Text = $"{result.Length} / {petitions.Count} hồ sơ";
     }
+
+    private IEnumerable<PetitionLine> FilteredPetitionRows()
+    {
+        var filter = (PetitionStatusBox.SelectedItem as Choice<PetitionFilter>)?.Value ?? PetitionFilter.All;
+        var terms = WorkItem.SearchKey(PetitionSearch.Text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return SortPetitionRows(petitionRows.Where(row => Petition.Matches(filter, row.Completed, row.Deadline, today) &&
+            (terms.Length == 0 || PetitionSearchMatches(row.Item, terms))));
+    }
+
+    private static IOrderedEnumerable<PetitionLine> SortPetitionRows(IEnumerable<PetitionLine> source) =>
+        source.OrderBy(row => row.Completed).ThenBy(row => row.Deadline ?? DateOnly.MaxValue)
+            .ThenByDescending(row => row.Item.Received).ThenBy(row => row.NumberSort);
 
     private static bool PetitionSearchMatches(Petition item, string[] terms)
     {
@@ -163,15 +176,15 @@ public partial class MainWindow
     private void EditPetition(Petition? item)
     {
         var editor = new PetitionEditor(item, petitions, new SelectionCatalog(store),
-            item is null ? null : owner => DeletePetitions([item], owner)) { Owner = this };
+            item is null ? null : owner => DeletePetitions([item], owner),
+            saved => Task.Run(() => store.SavePetition(saved, item))) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try
         {
-            store.SavePetition(saved);
             if (item is null) ShowPetitions(PetitionFilter.All);
             LoadPetitions(item is null ? "Đã thêm hồ sơ." : "Đã lưu thay đổi.", saved.Id);
         }
-        catch (Exception error) { ReportFailure("Lưu hồ sơ đơn thư", error); }
+        catch (Exception error) { ReportFailure("Cập nhật danh sách đơn thư", error); }
     }
 
     private bool DeletePetitions(IReadOnlyList<Petition> selected, Window owner)
@@ -188,7 +201,7 @@ public partial class MainWindow
         if (!confirmed) return false;
 
         int deleted;
-        try { deleted = store.DeletePetitions(selected.Select(item => item.Id)); }
+        try { deleted = store.DeletePetitions(selected); }
         catch (Exception error) { ReportFailure(action, error, owner); return false; }
         try
         {
@@ -219,12 +232,14 @@ public partial class MainWindow
             dialog.FileName = Path.GetFileName(workbook);
         }
         if (dialog.ShowDialog(this) != true) return;
+        importsInProgress++;
         PetitionImportButton.IsEnabled = false;
         PetitionFooter.Text = "Đang đọc bảng đơn thư…";
         try
         {
             var incoming = await Task.Run(() => PetitionWorkbook.Read(dialog.FileName));
-            var count = store.ImportPetitions(incoming);
+            var target = store;
+            var count = await Task.Run(() => target.ImportPetitions(incoming));
             if (count > 0) ShowPetitions(PetitionFilter.All);
             LoadPetitions($"Đã nhập {count} hồ sơ mới. Bỏ qua {incoming.Count - count} hồ sơ đã có.");
         }
@@ -233,7 +248,7 @@ public partial class MainWindow
             PetitionFooter.Text = "Nhập Excel chưa thành công.";
             ReportFailure("Nhập bảng đơn thư", error);
         }
-        finally { PetitionImportButton.IsEnabled = true; }
+        finally { PetitionImportButton.IsEnabled = true; importsInProgress--; }
     }
 
     internal void VerifyPetitionUi()

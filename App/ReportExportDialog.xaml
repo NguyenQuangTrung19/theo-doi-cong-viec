@@ -1,0 +1,50 @@
+<Window x:Class="DangUy.ReportExportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DangUy"
+        Title="Xuất báo cáo thống kê" Width="530" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource AppWindow}">
+  <Border Padding="20"><StackPanel>
+    <TextBlock Text="Xuất báo cáo thống kê" Style="{StaticResource Display}" FontSize="27" Margin="0,0,0,12" />
+    <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel>
+            <Label Content="Loại báo cáo" Target="{Binding ElementName=ReportType}" Style="{StaticResource FieldLabel}" />
+            <ComboBox x:Name="ReportType" SelectionChanged="OptionsChanged">
+              <ComboBoxItem Content="Nhiệm vụ" />
+              <ComboBoxItem Content="Đơn thư" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <Label Content="Định dạng tệp" Target="{Binding ElementName=FileFormat}" Style="{StaticResource FieldLabel}" />
+            <ComboBox x:Name="FileFormat" SelectedIndex="0">
+              <ComboBoxItem Content="PDF (.pdf)" />
+              <ComboBoxItem Content="Word (.docx)" />
+            </ComboBox>
+          </StackPanel>
+        </Grid>
+        <Label Content="Dữ liệu xuất" Target="{Binding ElementName=DataScope}" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+        <ComboBox x:Name="DataScope" SelectionChanged="OptionsChanged">
+          <ComboBoxItem Content="Theo bộ lọc hiện tại" />
+          <ComboBoxItem Content="Theo thời gian riêng" />
+        </ComboBox>
+        <Button x:Name="DatesButton" Content="Chọn kỳ báo cáo" local:ButtonIcon.Glyph="{StaticResource IconListFilter}"
+                Click="ChooseDates" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed" />
+        <Border Background="{StaticResource Canvas}" CornerRadius="6" Padding="12" Margin="0,14,0,0">
+          <StackPanel>
+            <TextBlock x:Name="PreviewCount" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <ScrollViewer MaxHeight="85" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,3,0,0">
+              <TextBlock x:Name="PreviewScope" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button Content="Đóng" IsCancel="True" Margin="0,0,8,0" />
+      <Button x:Name="SaveButton" Content="Lưu báo cáo" Click="ChooseFile" IsDefault="True" Style="{StaticResource Primary}" />
+    </StackPanel>
+  </StackPanel></Border>
+</Window>

@@ -7,10 +7,13 @@ using System.Text.Json;
 
 namespace DangUy;
 
-internal sealed class WorkStore(string path)
+internal sealed class WorkStore(string path, string device = "local") : IWorkStore
 {
     internal static readonly JsonSerializerOptions ModelJson = new() { IgnoreReadOnlyProperties = true };
     private const string AppVersion = "dang-uy-work-v1";
+    private const string ConflictMessage = "Mục này đã được thay đổi trên thiết bị khác. Dữ liệu hiện tại đã được giữ lại. Hãy tải lại danh sách và mở mục để kiểm tra.";
+
+    internal WorkStore ForDevice(Guid id) => new(path, id.ToString("N"));
 
     public void Initialize()
     {
@@ -36,12 +39,7 @@ internal sealed class WorkStore(string path)
     public IReadOnlyList<WorkItem> Load()
     {
         using var connection = Open(path);
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT payload FROM work_items";
-        using var reader = command.ExecuteReader();
-        var rows = new List<WorkItem>();
-        while (reader.Read()) rows.Add(JsonSerializer.Deserialize<WorkItem>(reader.GetString(0), ModelJson)!);
-        return rows;
+        return ReadRows<WorkItem>(connection, null, "work_items");
     }
 
     public int Import(IEnumerable<WorkItem> items)
@@ -56,12 +54,29 @@ internal sealed class WorkStore(string path)
     public IReadOnlyList<Petition> LoadPetitions()
     {
         using var connection = Open(path);
+        return ReadRows<Petition>(connection, null, "petitions");
+    }
+
+    internal ShareSnapshot ReadSharedSnapshot()
+    {
+        using var connection = Open(path);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in SelectionCatalog.SharedKeys)
+            if (ReadSetting(connection, name, transaction) is { } value) options.Add(name, value);
+        return new(ReadRows<WorkItem>(connection, transaction, "work_items"), ReadRows<Petition>(connection, transaction, "petitions"),
+            HasDeletedRecords(connection, transaction, "work_items"), HasDeletedRecords(connection, transaction, "petitions"), options);
+    }
+
+    private static T[] ReadRows<T>(SqliteConnection connection, SqliteTransaction? transaction, string table)
+    {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT payload FROM petitions";
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT payload FROM {table} ORDER BY rowid";
         using var reader = command.ExecuteReader();
-        var rows = new List<Petition>();
-        while (reader.Read()) rows.Add(JsonSerializer.Deserialize<Petition>(reader.GetString(0), ModelJson)!);
-        return rows;
+        var rows = new List<T>();
+        while (reader.Read()) rows.Add(JsonSerializer.Deserialize<T>(reader.GetString(0), ModelJson)!);
+        return rows.ToArray();
     }
 
     public int ImportPetitions(IEnumerable<Petition> petitions)
@@ -82,19 +97,29 @@ internal sealed class WorkStore(string path)
         return count;
     }
 
-    public void SavePetition(Petition petition)
+    public void SavePetition(Petition petition) => WritePetition(petition, null, checkPrevious: false);
+
+    public void SavePetition(Petition petition, Petition? previous) => WritePetition(petition, previous, checkPrevious: true);
+
+    private void WritePetition(Petition petition, Petition? previous, bool checkPrevious)
     {
         using var connection = Open(path);
+        using var transaction = connection.BeginTransaction();
+        if (checkPrevious && !CanSave(connection, transaction, "petitions", petition.Id, petition, previous)) return;
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO petitions (id, source_key, payload) VALUES ($id, $key, $payload)
             ON CONFLICT(id) DO UPDATE SET payload=excluded.payload;
             """;
         AddPetitionParameters(command, petition);
         command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     public int DeletePetitions(IEnumerable<string> ids) => DeleteRecords(ids, "petitions");
+    public int DeletePetitions(IReadOnlyList<Petition> rows) => DeleteRecords(rows.Select(row => row.Id), "petitions",
+        validate: (connection, transaction) => CheckDelete(connection, transaction, "petitions", rows, row => row.Id));
 
     public bool HasDeletedPetitions() => HasDeletedRecords("petitions");
 
@@ -112,6 +137,7 @@ internal sealed class WorkStore(string path)
         if (item == previous) return;
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
+        if (!CanSave(connection, transaction, "work_items", item.Id, item, previous)) return;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -129,12 +155,26 @@ internal sealed class WorkStore(string path)
         transaction.Commit();
     }
 
-    public int DeleteWork(IEnumerable<string> ids) => DeleteRecords(ids, "work_items", """
+    private static bool CanSave<T>(SqliteConnection connection, SqliteTransaction transaction,
+        string table, string id, T current, T? previous) where T : class
+    {
+        var stored = ReadPayload<T>(connection, transaction, table, id);
+        if (stored == JsonSerializer.Serialize(current, ModelJson)) return false;
+        var expected = previous is null ? null : JsonSerializer.Serialize(previous, ModelJson);
+        if (stored != expected) throw new InvalidOperationException(ConflictMessage);
+        return true;
+    }
+
+    private const string DeleteWorkHistory = """
         DELETE FROM changes_deleted;
         INSERT INTO changes_deleted (sequence, item_id, moment, action)
         SELECT sequence, item_id, moment, action FROM changes WHERE item_id IN (SELECT id FROM work_items_deleted);
         DELETE FROM changes WHERE item_id IN (SELECT id FROM work_items_deleted);
-        """);
+        """;
+
+    public int DeleteWork(IEnumerable<string> ids) => DeleteRecords(ids, "work_items", DeleteWorkHistory);
+    public int DeleteWork(IReadOnlyList<WorkItem> rows) => DeleteRecords(rows.Select(row => row.Id), "work_items", DeleteWorkHistory,
+        (connection, transaction) => CheckDelete(connection, transaction, "work_items", rows, row => row.Id));
 
     public bool HasDeletedWork() => HasDeletedRecords("work_items");
 
@@ -144,10 +184,31 @@ internal sealed class WorkStore(string path)
         DELETE FROM changes_deleted;
         """);
 
-    private int DeleteRecords(IEnumerable<string> ids, string table, string saveHistory = "")
+    private static string? ReadPayload<T>(SqliteConnection connection, SqliteTransaction transaction, string table, string id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT payload FROM {table} WHERE id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is string payload
+            ? JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(payload, ModelJson), ModelJson)
+            : null;
+    }
+
+    private static void CheckDelete<T>(SqliteConnection connection, SqliteTransaction transaction, string table,
+        IReadOnlyList<T> rows, Func<T, string> id)
+    {
+        foreach (var row in rows)
+            if (ReadPayload<T>(connection, transaction, table, id(row)) is { } stored &&
+                stored != JsonSerializer.Serialize(row, ModelJson)) throw new InvalidOperationException(ConflictMessage);
+    }
+
+    private int DeleteRecords(IEnumerable<string> ids, string table, string saveHistory = "",
+        Action<SqliteConnection, SqliteTransaction>? validate = null)
     {
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
+        validate?.Invoke(connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
@@ -163,6 +224,7 @@ internal sealed class WorkStore(string path)
             SELECT changes();
             """;
         var deleted = (long)command.ExecuteScalar()!;
+        WriteSetting(connection, $"deletion:{table}", device, transaction);
         transaction.Commit();
         return (int)deleted;
     }
@@ -170,7 +232,15 @@ internal sealed class WorkStore(string path)
     private bool HasDeletedRecords(string table)
     {
         using var connection = Open(path);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        return HasDeletedRecords(connection, transaction, table);
+    }
+
+    private bool HasDeletedRecords(SqliteConnection connection, SqliteTransaction transaction, string table)
+    {
+        if (!OwnsDeletion(connection, transaction, table)) return false;
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"SELECT EXISTS(SELECT 1 FROM {table}_deleted)";
         return (long)command.ExecuteScalar()! != 0;
     }
@@ -179,6 +249,8 @@ internal sealed class WorkStore(string path)
     {
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
+        if (!OwnsDeletion(connection, transaction, table))
+            throw new InvalidOperationException("Thiết bị khác đã thực hiện đợt xóa mới hơn. Hãy tải lại danh sách.");
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"SELECT COUNT(*) FROM {table}_deleted";
@@ -199,6 +271,9 @@ internal sealed class WorkStore(string path)
         transaction.Commit();
         return count;
     }
+
+    private bool OwnsDeletion(SqliteConnection connection, SqliteTransaction transaction, string table) =>
+        (ReadSetting(connection, $"deletion:{table}", transaction) ?? "local") == device;
 
     public IReadOnlyList<string> History(string itemId)
     {

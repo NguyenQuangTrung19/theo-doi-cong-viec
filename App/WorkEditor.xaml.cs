@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -14,15 +15,18 @@ public partial class WorkEditor : Window
     private readonly IReadOnlyList<WorkItem> choices;
     private readonly SelectionCatalog catalog;
     private readonly Func<Window, bool>? delete;
+    private readonly Func<WorkItem, Task>? persist;
+    private bool saving;
     private bool initializing = true;
     internal WorkItem? Result { get; private set; }
 
     internal WorkEditor(WorkItem? item, WorkScope scope, WorkOrigin origin, IReadOnlyList<WorkItem> related, IReadOnlyList<string> history,
-        IReadOnlyList<WorkItem> choices, SelectionCatalog catalog, Func<Window, bool>? delete = null)
+        IReadOnlyList<WorkItem> choices, SelectionCatalog catalog, Func<Window, bool>? delete = null, Func<WorkItem, Task>? persist = null)
     {
         this.choices = choices;
         this.catalog = catalog;
         this.delete = delete;
+        this.persist = persist;
         draft = item ?? new WorkItem { Scope = scope, Origin = origin, Issued = WorkItem.Today };
         InitializeComponent();
         DeleteButton.Visibility = delete is null ? Visibility.Collapsed : Visibility.Visible;
@@ -82,7 +86,7 @@ public partial class WorkEditor : Window
         if (delete?.Invoke(this) == true) DialogResult = false;
     }
 
-    private void Save(object sender, RoutedEventArgs e)
+    private async void Save(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(TitleBox.Text)) { Invalid(TitleBox, "Nhập nội dung công việc."); return; }
         if (!ReadDate(IssuedBox, "Ngày ban hành", out var issued) || !ReadDate(DueBox, "Hạn hoàn thành", out var due) || !ReadDate(DoneBox, "Ngày hoàn thành", out var done)) return;
@@ -91,7 +95,7 @@ public partial class WorkEditor : Window
             Invalid(DoneBox, "Ngày hoàn thành phải từ ngày ban hành đến hôm nay.");
             return;
         }
-        Result = draft with
+        var result = draft with
         {
             Scope = (WorkScope)ScopeBox.SelectedIndex, Origin = OriginBox.SelectedValue is WorkOrigin origin ? origin : WorkOrigin.Unassigned,
             Title = TitleBox.Text.Trim(), Code = CodeBox.Text.Trim(), Issued = issued, Category = CategoryBox.Text.Trim(),
@@ -99,7 +103,23 @@ public partial class WorkEditor : Window
             Due = due, DueNote = DueNoteBox.Text.Trim(), Completed = done, CompletionNote = done.HasValue && done != draft.Completed ? "" : DoneNoteBox.Text.Trim(),
             State = (WorkState)StateBox.SelectedIndex, Result = ResultBox.Text.Trim(), Description = DescriptionBox.Text.Trim()
         };
+        if (persist is not null)
+        {
+            saving = true;
+            IsEnabled = false;
+            ValidationText.Text = "Đang lưu nhiệm vụ…";
+            try { await persist(result); }
+            catch (Exception error) { ValidationText.Text = error.Message; return; }
+            finally { saving = false; IsEnabled = true; }
+        }
+        Result = result;
         DialogResult = true;
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (saving) e.Cancel = true;
+        base.OnClosing(e);
     }
 
     private bool ReadDate(TextBox textBox, string label, out DateOnly? day)

@@ -12,8 +12,9 @@ public partial class App : Application
     private Mutex? instance;
     private EventWaitHandle? activation;
     private RegisteredWaitHandle? activationListener;
+    private SharingSession? sharing;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         var vietnamese = CultureInfo.GetCultureInfo("vi-VN");
@@ -42,9 +43,9 @@ public partial class App : Application
             }
 
             var folderPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DangUy", "TheoDoiCongViec");
-            var store = new WorkStore(Path.Combine(folderPath, "cong-viec.db"));
-            store.Initialize();
-            var window = new MainWindow(store);
+            sharing = new SharingSession(folderPath);
+            await sharing.StartAsync();
+            var window = new MainWindow(sharing.Local, sharing: sharing);
             MainWindow = window;
             window.Closed += (_, _) => Shutdown();
             activationListener = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) =>
@@ -65,6 +66,7 @@ public partial class App : Application
         activationListener?.Unregister(null);
         activation?.Dispose();
         instance?.Dispose();
+        if (sharing is not null) sharing.DisposeAsync().AsTask().GetAwaiter().GetResult();
         base.OnExit(e);
     }
 }

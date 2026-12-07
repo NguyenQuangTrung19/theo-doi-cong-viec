@@ -16,7 +16,8 @@ namespace DangUy;
 
 public partial class MainWindow : Window
 {
-    private readonly WorkStore store;
+    private readonly WorkStore localStore;
+    private IWorkStore store;
     private readonly CultureInfo vietnamese = CultureInfo.GetCultureInfo("vi-VN");
     private readonly DispatcherTimer timer;
     private readonly Forms.NotifyIcon? tray;
@@ -68,9 +69,11 @@ public partial class MainWindow : Window
         }
     }
 
-    internal MainWindow(WorkStore store, bool verification = false)
+    internal MainWindow(WorkStore store, bool verification = false, SharingSession? sharing = null)
     {
-        this.store = store;
+        localStore = store;
+        this.sharing = sharing;
+        this.store = sharing?.Store ?? store;
         this.verification = verification;
         InitializeComponent();
         WorkSelectionSummary.Text = PetitionSelectionSummary.Text = SelectionSummary(0);
@@ -123,7 +126,9 @@ public partial class MainWindow : Window
         PetitionStatusBox.SelectedIndex = 0;
         LoadItems();
         LoadPetitions();
-        ShowPage(0);
+        if (sharing?.Remote is { HasSnapshot: false }) DataNav.IsChecked = true;
+        ShowPage(sharing?.Remote is { HasSnapshot: false } ? 3 : 0);
+        InitializeSharing();
         if (!verification)
         {
             Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(NotifyIfDue));
@@ -162,7 +167,7 @@ public partial class MainWindow : Window
     {
         var owner = OwnerBox.SelectedItem as string;
         var origin = SelectedOrigin;
-        return ScopedItems.Where(item => (origin is null || item.Origin == origin) && MatchesWorkDates(item) &&
+        return ScopedItems.Where(item => (origin is null || item.Origin == origin) && MatchesWorkDates(item, workDates) &&
             (owner is null or "Tất cả phụ trách" || (owner == "Chưa phân công" ? item.Owners.Length == 0 : WorkItem.SplitOwners(item.Owners).Contains(owner, StringComparer.OrdinalIgnoreCase)))).ToArray();
     }
 
@@ -226,7 +231,7 @@ public partial class MainWindow : Window
         UpdateWorkSelection();
         GridTotal.Text = gridRows.Length == 0 ? "Không có nhiệm vụ khớp bộ lọc." : $"{gridRows.Length} nhiệm vụ";
         var reviewCount = items.Count(item => item.NeedsReview(today) || relatedKeys.Contains(RelatedKey(item)));
-        FooterText.Text = $"{items.Count} nhiệm vụ trên máy  ·  {reviewCount} dòng dữ liệu cần rà soát";
+        FooterText.Text = $"{items.Count} nhiệm vụ  ·  {reviewCount} dòng dữ liệu cần rà soát";
         if (today != previousDay)
         {
             RefreshPetitions();
@@ -305,6 +310,7 @@ public partial class MainWindow : Window
 
     private void ShowPage(int page)
     {
+        if (sharing?.Remote is { HasSnapshot: false }) page = 3;
         DashboardPage.Visibility = VisibleIf(page == 0);
         TasksPage.Visibility = VisibleIf(page == 1);
         RemindersPage.Visibility = VisibleIf(page == 2);
@@ -312,6 +318,7 @@ public partial class MainWindow : Window
         PetitionsPage.Visibility = PetitionFooter.Visibility = VisibleIf(page == 4);
         FooterText.Visibility = VisibleIf(page != 4);
         Filters.Visibility = VisibleIf(page is 0 or 1);
+        ReportButton.Visibility = VisibleIf(page == 0);
         NewButton.Visibility = VisibleIf(page is 0 or 1 or 4);
         if (page == 2 && reminderNotice is { IsPreview: false } notice) notice.Close();
         NewButton.Content = page == 4 ? "Thêm hồ sơ" : "Thêm nhiệm vụ";
@@ -504,13 +511,17 @@ public partial class MainWindow : Window
 
     private void EditWork(WorkItem? item)
     {
+        IReadOnlyList<string> history;
+        try { history = item is null ? Array.Empty<string>() : store.History(item.Id); }
+        catch (Exception error) { ReportFailure("Mở nhiệm vụ", error); return; }
         var related = item is null || !relatedKeys.Contains(RelatedKey(item)) ? Array.Empty<WorkItem>() : items.Where(other => other.Id != item.Id && RelatedKey(other) == RelatedKey(item)).ToArray();
         var editor = new WorkEditor(item, SelectedScope ?? WorkScope.Office, SelectedOrigin ?? WorkOrigin.Unassigned, related,
-            item is null ? Array.Empty<string>() : store.History(item.Id), items, new SelectionCatalog(store),
-            item is null ? null : owner => DeleteWork([item], owner)) { Owner = this };
+            history, items, new SelectionCatalog(store),
+            item is null ? null : owner => DeleteWork([item], owner),
+            saved => System.Threading.Tasks.Task.Run(() => store.Save(saved, item))) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
-        try { store.Save(saved, item); LoadItems(item is null ? "Đã thêm nhiệm vụ." : "Đã lưu thay đổi.", saved.Id); }
-        catch (Exception error) { ReportFailure("Lưu nhiệm vụ", error); }
+        try { LoadItems(item is null ? "Đã thêm nhiệm vụ." : "Đã lưu thay đổi.", saved.Id); }
+        catch (Exception error) { ReportFailure("Cập nhật danh sách nhiệm vụ", error); }
     }
 
     private bool DeleteWork(IReadOnlyList<WorkItem> selected, Window owner)
@@ -525,7 +536,7 @@ public partial class MainWindow : Window
         if (!confirmed) return false;
 
         int deleted;
-        try { deleted = store.DeleteWork(selected.Select(item => item.Id)); }
+        try { deleted = store.DeleteWork(selected); }
         catch (Exception error) { ReportFailure(action, error, owner); return false; }
         try { LoadItems($"Đã xóa {deleted} nhiệm vụ."); }
         catch (Exception error) { ReportFailure("Cập nhật danh sách nhiệm vụ", error, owner); }
@@ -559,6 +570,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog { Filter = "Bảng tính Excel (*.xlsx)|*.xlsx", Title = "Chọn bảng theo dõi công việc" };
         if (dialog.ShowDialog(this) != true) return;
+        importsInProgress++;
         ImportButton.IsEnabled = false;
         FooterText.Text = "Đang đọc bảng tính…";
         try
@@ -568,11 +580,12 @@ public partial class MainWindow : Window
             var knownCodes = items.Concat(incoming).Where(item => RelatedKey(item).Length > 0).GroupBy(RelatedKey).Where(group => group.Select(row => row.SourceKey).Distinct().Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
             var preview = new ImportPreview(incoming, existing, knownCodes, RelatedKey, today) { Owner = this };
             if (preview.ShowDialog() != true) { Refresh(); return; }
-            var count = store.Import(incoming);
+            var target = store;
+            var count = await System.Threading.Tasks.Task.Run(() => target.Import(incoming));
             LoadItems($"Đã nhập {count} nhiệm vụ. Bỏ qua {incoming.Count - count} dòng đã có.");
         }
         catch (Exception error) { Refresh(); ReportFailure("Nhập bảng tính", error); }
-        finally { ImportButton.IsEnabled = true; }
+        finally { ImportButton.IsEnabled = true; importsInProgress--; }
     }
 
     private async void ExportWorkbook(object sender, RoutedEventArgs e)
@@ -592,20 +605,23 @@ public partial class MainWindow : Window
 
     private void MakeBackup(object sender, RoutedEventArgs e)
     {
+        if (sharing?.Remote is not null) return;
         var dialog = new SaveFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db", FileName = $"Sao-luu-cong-viec-{today:yyyy-MM-dd}.db" };
         if (dialog.ShowDialog(this) != true) return;
-        try { store.Backup(dialog.FileName); FooterText.Text = "Đã tạo bản sao lưu dữ liệu."; }
+        try { localStore.Backup(dialog.FileName); FooterText.Text = "Đã tạo bản sao lưu dữ liệu."; }
         catch (Exception error) { ReportFailure("Tạo bản sao lưu", error); }
     }
 
     private void RestoreBackup(object sender, RoutedEventArgs e)
     {
+        if (sharing?.Remote is not null) return;
         var dialog = new OpenFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db" };
         if (dialog.ShowDialog(this) != true) return;
-        if (MessageBox.Show(this, "Dữ liệu hiện tại sẽ được thay bằng nội dung của bản sao đã chọn. Tiếp tục khôi phục?", "Khôi phục dữ liệu", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var data = sharing?.Hosting == true ? "Dữ liệu chung của các thiết bị" : "Dữ liệu hiện tại";
+        if (MessageBox.Show(this, $"{data} sẽ được thay bằng nội dung của bản sao đã chọn. Tiếp tục khôi phục?", "Khôi phục dữ liệu", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
-            store.Restore(dialog.FileName);
+            localStore.Restore(dialog.FileName);
             updating = true;
             CloseReminderNotice();
             LoadReminderSettings();

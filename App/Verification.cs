@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 namespace DangUy;
 
-internal static class Verification
+internal static partial class Verification
 {
     public static void Run(string workbook, string output, string? petitionWorkbook)
     {
@@ -48,6 +48,9 @@ internal static class Verification
         Require((fixture with { Completed = today.AddDays(-6) }).NeedsReview(today), "completion before issuance is flagged");
         Require((fixture with { State = WorkState.Paused }).Deadline(today) == DeadlineState.Paused, "paused work has no reminder");
         VerifyReminderAgenda(today);
+        VerifyStatisticsReports(output);
+        System.Threading.Tasks.Task.Run(() => VerifySharedData(output)).GetAwaiter().GetResult();
+        VerifySharingUi(output);
 
         database.Save(fixture, null);
         var backup = Path.Combine(output, $"backup-{Guid.NewGuid():N}.db");
@@ -106,6 +109,9 @@ internal static class Verification
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         window.UpdateLayout();
+        var heading = window.PageHeading.TransformToVisual(window).TransformBounds(new Rect(window.PageHeading.RenderSize));
+        var reportButton = window.ReportButton.TransformToVisual(window).TransformBounds(new Rect(window.ReportButton.RenderSize));
+        Require(heading.Right <= reportButton.Left, "dashboard title fits beside the export button at minimum width");
         CaptureWindow(window, Path.Combine(output, "dashboard-compact.png"));
         window.Width = 1200;
         window.Height = 780;
@@ -121,8 +127,97 @@ internal static class Verification
         trayWindow.Show();
         trayWindow.VerifyTray(output);
         File.WriteAllText(Path.Combine(output, "verification.log"), $"Passed: empty database, no embedded data, Excel import of {source.Count} tasks, reimport, task status, history, backup/restore, Excel export, dashboard and filters.\nPassed: task and petition deadline bands, reminder navigation, separate filtering, tray popup, preview, dismissal, and daily acknowledgment." +
+            "\nPassed: statistics report selections, totals, PDF pagination, and editable DOCX structure for tasks and petitions." +
+            "\nPassed: shared Windows host, two authenticated clients, concurrent edit protection, and reconnect after restart." +
             "\nPassed: row-header selection checkboxes, bulk deletion and undo for tasks and petitions, history restoration, and Excel reimport." +
             (petitionCount is null ? "" : $"\nPassed: Excel import of {petitionCount} petitions, reimport, editor, deleting the last processing step, legacy backup restore, dashboard and filters."));
+    }
+
+    private static void VerifyStatisticsReports(string output)
+    {
+        var day = WorkItem.Today;
+        var database = new WorkStore(Path.Combine(output, $"reports-{Guid.NewGuid():N}.db"));
+        database.Initialize();
+        for (var index = 1; index <= 12; index++)
+        {
+            database.Save(new WorkItem
+            {
+                Code = $"BC-{index:00}", Title = $"Rà soát tiến độ thực hiện nhiệm vụ số {index:00}",
+                Owners = "Nguyễn Văn An", Issued = day, Due = day.AddDays(index - 4),
+                Completed = index % 3 == 0 ? day : null,
+                Description = "Đối chiếu nội dung báo cáo với kế hoạch đã được thống nhất."
+            }, null);
+            database.SavePetition(new Petition
+            {
+                Number = $"KN-{index:00}", ReceivedText = WorkItem.Format(day), Sender = "Trần Thị Ánh",
+                Category = "Kiến nghị", Content = $"Hồ sơ {index:00} đề nghị kiểm tra việc cập nhật thông tin trong sổ theo dõi.",
+                Steps = [new() { DeadlineText = WorkItem.Format(day.AddDays(index - 4)),
+                    Progress = index % 3 == 0 ? "Đã giải quyết" : "Đang xác minh",
+                    Note = "Đã tiếp nhận tài liệu và chuyển bộ phận phụ trách." }]
+            });
+        }
+
+        var window = new MainWindow(database, verification: true) { WindowState = WindowState.Normal };
+        window.Show();
+        window.SearchBox.Text = "BC-01";
+        window.PetitionSearch.Text = "kn-02";
+        var firstTask = window.CreateStatisticsReport(false, null);
+        var secondPetition = window.CreateStatisticsReport(true, null);
+        Require(firstTask.Entries.Single().Title.Contains("01") && firstTask.Selection.Contains("BC-01") &&
+            secondPetition.Entries.Single().Title.Contains("02") && secondPetition.Selection.Contains("kn-02"),
+            "current statistics reports respect each list's search");
+        var dates = new DateFilter(DateField.Issued, DatePeriod.Day, day, day);
+        var workReport = window.CreateStatisticsReport(false, dates);
+        var petitionReport = window.CreateStatisticsReport(true, dates with { Field = DateField.Received, Period = DatePeriod.Range, End = day.AddDays(2) });
+        Require(workReport.Entries.Length == 12 && petitionReport.Entries.Length == 12 &&
+            workReport.Metrics[1].Count == 4 && petitionReport.Metrics[1].Count == 4 &&
+            workReport.Metrics.Skip(1).Sum(metric => metric.Count) == workReport.Entries.Length &&
+            window.CreateStatisticsReport(false, dates with { Start = day.AddDays(-1), End = day.AddDays(-1) }).Entries.Length == 0,
+            "independent date selection, inclusive range, completed counts, and empty reports");
+
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<ReportExportDialog>().Single();
+            Require(dialog.Report?.Entries.Length == 1 && dialog.ReportType.SelectedIndex == 0 && !dialog.IsWord,
+                "report dialog opens from the dashboard with current filters");
+            dialog.ReportType.SelectedIndex = 1;
+            dialog.FileFormat.SelectedIndex = 1;
+            Require(dialog.Report?.Entries.Single().Title.Contains("02") == true && dialog.IsWord, "report type and format can be selected");
+            CaptureWindow(dialog, Path.Combine(output, "report-dialog.png"));
+            dialog.DataScope.SelectedIndex = 1;
+            Require(dialog.DatesButton.IsVisible && !dialog.SaveButton.IsEnabled, "a separate report period requires dates");
+            dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var periods = dialog.OwnedWindows.OfType<DateFilterDialog>().Single();
+                periods.PeriodBox.SelectedIndex = (int)DatePeriod.Day;
+                periods.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            dialog.DatesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(dialog.SaveButton.IsEnabled && dialog.Report?.Entries.Length == 12 &&
+                window.CreateStatisticsReport(true, null).Entries.Length == 1, "date selection enables export without changing the list filters");
+            dialog.Close();
+        }));
+        window.ReportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.Close();
+
+        foreach (var report in new[] { workReport, petitionReport })
+        {
+            var pdf = Path.Combine(output, report.FileName + ".pdf");
+            var docx = Path.Combine(output, report.FileName + ".docx");
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                StatisticsReportExport.Save(pdf, report, false);
+                StatisticsReportExport.Save(docx, report, true);
+            }).GetAwaiter().GetResult();
+            using var pages = PdfSharp.Pdf.IO.PdfReader.Open(pdf, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+            Require(pages.PageCount > 1, "PDF report paginates long lists");
+            using var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(docx, false);
+            var error = new DocumentFormat.OpenXml.Validation.OpenXmlValidator(DocumentFormat.OpenXml.FileFormatVersions.Office2016)
+                .Validate(word).FirstOrDefault();
+            Require(error is null, $"DOCX report schema is valid: {error?.Description}");
+            var text = word.MainDocumentPart!.Document.Body!.InnerText;
+            Require(report.Entries.All(entry => text.Contains(entry.Title)), "DOCX contains all exported entries as editable text");
+        }
     }
 
     internal static void VerifySelectionCheckboxes(DataGrid grid, CheckBox selectAll, TextBlock summary, Action refresh)
