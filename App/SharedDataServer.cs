@@ -15,9 +15,11 @@ using Microsoft.Extensions.Logging;
 
 namespace DangUy;
 
-internal sealed class SharedDataServer(WebApplication app, X509Certificate2 certificate) : IAsyncDisposable
+internal sealed class SharedDataServer(WebApplication app, X509Certificate2 certificate, SharedMembers members) : IAsyncDisposable
 {
-    internal static async Task<SharedDataServer> StartAsync(WorkStore store, ShareHostConfig config)
+    internal SharedMembers Members => members;
+
+    internal static async Task<SharedDataServer> StartAsync(WorkStore store, ShareHostConfig config, SharedMembers members)
     {
         var cert = X509CertificateLoader.LoadPkcs12(config.Certificate, null, X509KeyStorageFlags.UserKeySet);
         var invite = config.Invite;
@@ -36,20 +38,32 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
             });
         });
         var application = builder.Build();
-        var server = new SharedDataServer(application, cert);
+        var server = new SharedDataServer(application, cert, members);
+        application.MapGet("/v1/session", (HttpContext context) =>
+        {
+            var key = ReadKey(context.Request.Headers.Authorization.ToString());
+            if (key is null || members.FindRole(SharedAccess.HashKey(key)) is null) return Results.Unauthorized();
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new ShareAccountSession(null), SharedProtocol.Json);
+        });
         application.MapPost("/v1/data", async (HttpContext context) =>
         {
-            var authorization = context.Request.Headers.Authorization.ToString();
-            if (!HasAccess(authorization, expectedKey)) return Results.Unauthorized();
             try
             {
+                var role = Authenticate(context.Request.Headers.Authorization.ToString(), expectedKey, members);
+                if (role is null) return Results.Unauthorized();
                 var request = await context.Request.ReadFromJsonAsync<ShareRequest>(SharedProtocol.Json, context.RequestAborted);
                 if (request is null || request.Device == Guid.Empty) return Results.BadRequest();
-                return Results.Json(Execute(store.ForDevice(request.Device), request), SharedProtocol.Json);
+                var result = Execute(store.ForDevice(request.Device), request, role.Value, members);
+                return Results.Json(result with { Role = role, SupportsAccounts = true }, SharedProtocol.Json);
             }
             catch (Exception error) when (error is JsonException or InvalidDataException)
             {
                 return Results.BadRequest();
+            }
+            catch (SharePermissionException error)
+            {
+                return Results.Json(new ShareResponse(Error: error.Message), SharedProtocol.Json, statusCode: 403);
             }
             catch (InvalidOperationException error)
             {
@@ -74,16 +88,25 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
         }
     }
 
-    private static bool HasAccess(string header, byte[] expectedKey)
+    private static ShareRole? Authenticate(string header, byte[] expectedKey, SharedMembers members)
     {
-        const string bearer = "Bearer ";
-        if (header.Length != bearer.Length + 64 || !header.StartsWith(bearer, StringComparison.Ordinal)) return false;
-        try { return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(header[bearer.Length..]), expectedKey); }
-        catch (FormatException) { return false; }
+        var key = ReadKey(header);
+        if (key is null) return null;
+        return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(key), expectedKey) ? ShareRole.Admin : members.FindRole(SharedAccess.HashKey(key));
     }
 
-    private static ShareResponse Execute(WorkStore store, ShareRequest request)
+    private static string? ReadKey(string header)
     {
+        const string bearer = "Bearer ";
+        if (header.Length != bearer.Length + 64 || !header.StartsWith(bearer, StringComparison.Ordinal)) return null;
+        var key = header[bearer.Length..];
+        return key.All(char.IsAsciiHexDigit) ? key : null;
+    }
+
+    private static ShareResponse Execute(WorkStore store, ShareRequest request, ShareRole role, SharedMembers members)
+    {
+        if (role != ShareRole.Admin && request.Operation is not (ShareOperation.Snapshot or ShareOperation.History or ShareOperation.SaveWork))
+            throw new SharePermissionException();
         var count = 0;
         switch (request.Operation)
         {
@@ -91,6 +114,7 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
             case ShareOperation.History: return new(History: store.History(Read<string>(request)).ToArray());
             case ShareOperation.SaveWork:
                 var work = Read<ShareEdit<WorkItem>>(request);
+                if (role == ShareRole.Specialist) WorkProgress.Restrict(work.Item, work.Previous);
                 store.Save(work.Item, work.Previous);
                 break;
             case ShareOperation.SavePetition:
@@ -109,6 +133,9 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
                 SelectionCatalog.Validate(option.Value);
                 store.SetSetting(option.Key, option.Value);
                 break;
+            case ShareOperation.ListMembers: return new(Members: members.List());
+            case ShareOperation.AddMember: members.Add(Read<NewShareMember>(request)); return new();
+            case ShareOperation.PromoteMember: members.Promote(Read<Guid>(request)); return new();
             default: throw new InvalidDataException();
         }
         return new(Snapshot: JsonSerializer.SerializeToElement(store.ReadSharedSnapshot(), SharedProtocol.Json), Count: count);

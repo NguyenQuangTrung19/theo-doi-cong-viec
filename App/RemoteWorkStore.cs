@@ -19,7 +19,11 @@ internal sealed class RemoteWorkStore : ISharedWorkStore
     private volatile ShareSnapshot snapshot = new([], [], false, false, new());
     private string? snapshotJson;
     private volatile string? connectionError;
+    private volatile int role = -1;
+    private volatile bool supportsAccounts;
     public string? ConnectionError => connectionError;
+    public ShareRole? Role => role is >= 0 and <= 1 ? (ShareRole)role : null;
+    public bool SupportsAccounts => supportsAccounts;
     public bool HasSnapshot => Volatile.Read(ref snapshotJson) is not null;
     public ShareSnapshot Snapshot => snapshot;
 
@@ -56,6 +60,9 @@ internal sealed class RemoteWorkStore : ISharedWorkStore
     public void SetSetting(string key, string value) => Send(ShareOperation.SetOption, new ShareOption(key, value));
 
     public Task RefreshAsync() => ExchangeAsync(ShareOperation.Snapshot, null);
+    public async Task<ShareMember[]> ListMembersAsync() => (await ExchangeAsync(ShareOperation.ListMembers, null).ConfigureAwait(false)).Members ?? [];
+    public Task AddMemberAsync(NewShareMember member) => ExchangeAsync(ShareOperation.AddMember, member);
+    public Task PromoteMemberAsync(Guid memberId) => ExchangeAsync(ShareOperation.PromoteMember, memberId);
 
     private ShareResponse Send(ShareOperation operation, object? value = null) =>
         ExchangeAsync(operation, value).GetAwaiter().GetResult();
@@ -69,16 +76,19 @@ internal sealed class RemoteWorkStore : ISharedWorkStore
             using var response = await client.PostAsJsonAsync("", request, SharedProtocol.Json).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
+                role = -1;
                 connectionError = "Mã kết nối đã thay đổi. Hãy xin mã mới từ máy chủ.";
                 throw new InvalidOperationException(ConnectionError);
             }
             if (response.StatusCode != HttpStatusCode.OK && response.StatusCode != HttpStatusCode.Conflict &&
-                response.StatusCode != HttpStatusCode.ServiceUnavailable)
+                response.StatusCode != HttpStatusCode.ServiceUnavailable && response.StatusCode != HttpStatusCode.Forbidden)
                 throw new HttpRequestException($"Unexpected status {(int)response.StatusCode}.");
             var result = await response.Content.ReadFromJsonAsync<ShareResponse>(SharedProtocol.Json).ConfigureAwait(false)
                 ?? throw new JsonException();
             connectionError = null;
             if (result.Error is { } error) throw new InvalidOperationException(error);
+            role = result.Role is { } currentRole ? (int)currentRole : -1;
+            supportsAccounts = result.SupportsAccounts;
             if (result.Snapshot is { } data && data.GetRawText() is var raw && raw != snapshotJson)
             {
                 snapshot = data.Deserialize<ShareSnapshot>(SharedProtocol.Json) ?? throw new JsonException();

@@ -15,11 +15,18 @@ public partial class ReportExportDialog : Window
     internal bool IsWord => FileFormat.SelectedIndex == 1;
     internal string FilePath { get; private set; } = "";
 
-    internal ReportExportDialog(Func<bool, DateFilter?, StatisticsReport> createReport)
+    internal ReportExportDialog(Func<bool, DateFilter?, StatisticsReport> createReport, bool? listIsPetitions)
     {
         this.createReport = createReport;
         InitializeComponent();
-        ReportType.SelectedIndex = 0;
+        if (listIsPetitions is { } petitions)
+        {
+            Title = ReportHeading.Text = petitions ? "Xuất báo cáo đơn thư" : "Xuất báo cáo nhiệm vụ";
+            ReportTypePanel.Visibility = DataScopePanel.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(FileFormatPanel, 0);
+            Grid.SetColumnSpan(FileFormatPanel, 3);
+        }
+        ReportType.SelectedIndex = listIsPetitions == true ? 1 : 0;
         DataScope.SelectedIndex = 0;
     }
 

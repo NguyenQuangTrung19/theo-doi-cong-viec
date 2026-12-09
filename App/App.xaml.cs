@@ -13,6 +13,29 @@ public partial class App : Application
     private EventWaitHandle? activation;
     private RegisteredWaitHandle? activationListener;
     private SharingSession? sharing;
+    private ResourceDictionary? darkPalette;
+
+    internal bool IsDarkMode => darkPalette is not null;
+
+    internal void ApplyDarkMode(bool enabled)
+    {
+        if (enabled == IsDarkMode) return;
+        if (enabled)
+        {
+            darkPalette = new ResourceDictionary { Source = new Uri("pack://application:,,,/DarkPalette.xaml") };
+            Resources.MergedDictionaries.Add(darkPalette);
+        }
+        else
+        {
+            Resources.MergedDictionaries.Remove(darkPalette!);
+            darkPalette = null;
+        }
+
+        // Fluent also themes window captions and controls that use WPF's built-in templates.
+#pragma warning disable WPF0001
+        ThemeMode = enabled ? System.Windows.ThemeMode.Dark : System.Windows.ThemeMode.None;
+#pragma warning restore WPF0001
+    }
 
     protected override async void OnStartup(StartupEventArgs e)
     {

@@ -28,5 +28,10 @@ internal interface ISharedWorkStore : IWorkStore, IDisposable
     string? ConnectionError { get; }
     bool HasSnapshot { get; }
     ShareSnapshot Snapshot { get; }
+    ShareRole? Role { get; }
+    bool SupportsAccounts { get; }
     Task RefreshAsync();
+    Task<ShareMember[]> ListMembersAsync();
+    Task AddMemberAsync(NewShareMember member);
+    Task PromoteMemberAsync(Guid memberId);
 }

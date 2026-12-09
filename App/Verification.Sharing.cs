@@ -12,6 +12,8 @@ namespace DangUy;
 
 internal static partial class Verification
 {
+    private const string TestAccountPassword = "Mat-khau-thu-nghiem!";
+
     private static async Task VerifySharedData(string output)
     {
         var address = IPAddress.Loopback;
@@ -45,9 +47,11 @@ internal static partial class Verification
             Require(second.Store.Load().Single() == edited && second.Store.History(task.Id).Count == 2,
                 "stale edits cannot overwrite newer data and retries do not duplicate history");
             var previous = second.Store.LoadPetitions().Single();
-            second.Store.SavePetition(previous with { Steps = [new() { Progress = "Đã giải quyết" }] }, previous);
+            var completedOn = WorkItem.Today;
+            second.Store.SavePetition(previous with { Steps = [new() { CompletedOn = completedOn }] }, previous);
             await ExpectSharingFailure(() => Task.Run(() => first.Store.SavePetition(petition with { Content = "Bản cũ" }, petition)), "đã được thay đổi");
-            Require(host.Local.LoadPetitions().Single().IsCompleted, "petition edits and their processing steps reach the host");
+            Require(host.Local.LoadPetitions().Single() is { IsCompleted: true } saved && saved.Steps.Single().CompletedOn == completedOn,
+                "petition edits and their completion dates reach the host");
 
             var another = new WorkItem { Title = "Nhiệm vụ thứ hai", SourceKey = "shared-test-2" };
             Require(second.Store.Import([another]) == 1 && second.Store.Import([another with { Id = Guid.NewGuid().ToString("N") }]) == 0,
@@ -61,6 +65,30 @@ internal static partial class Verification
             await second.Remote.RefreshAsync();
             Require(new SelectionCatalog(second.Store).Options(SelectionList.WorkCategory, []).Contains("Nhóm dùng chung"),
                 "selection options are shared");
+
+            const string username = "chuyen-vien";
+            await host.AddUserAsync("Chuyên viên thử nghiệm", username, TestAccountPassword);
+            await ExpectSharingFailure(() => host.AddUserAsync("Trùng tên", "CHUYEN-VIEN", "Mot-mat-khau-khac!"), SharedAccounts.DuplicateUsername);
+            var endpoint = ShareEndpoint.Parse(host.MemberEndpoint.Encode());
+            await ExpectSharingFailure(() => SharedAccounts.SignInAsync(endpoint, username, "Mat-khau-khong-dung!"), SharedAccounts.InvalidLogin);
+            var member = (await host.ListMembersAsync()).Single();
+            var account = await SharedAccounts.SignInAsync(endpoint, "CHUYEN-VIEN", TestAccountPassword);
+            using var specialist = new RemoteWorkStore(account, Guid.NewGuid());
+            await specialist.RefreshAsync();
+            Require(specialist.Role == ShareRole.Specialist && specialist.Load().Single() == another,
+                "a VPN username and password authenticate as a specialist");
+            await ExpectSharingFailure(() => specialist.PromoteMemberAsync(member.Id), SharedAccess.Denied);
+            await ExpectSharingFailure(() => Task.Run(() => specialist.Save(new WorkItem { Title = "Thêm" }, null)), SharedAccess.Denied);
+            await ExpectSharingFailure(() => Task.Run(() => specialist.DeleteWork([another])), SharedAccess.Denied);
+            await ExpectSharingFailure(() => Task.Run(() => specialist.SavePetition(petition, petition)), SharedAccess.Denied);
+            await ExpectSharingFailure(() => Task.Run(() => specialist.Save(another with { Title = "Đổi tên" }, another)), SharedAccess.Denied);
+            var progress = another with { Completed = WorkItem.Today, DueNote = "Hạn", Result = "Kết quả", Description = "Yêu cầu và ghi chú" };
+            specialist.Save(progress, another);
+            Require(host.Local.Load().Single() == progress, "the VPN server saves only the specialist progress fields");
+            await host.PromoteMemberAsync(member.Id);
+            await specialist.RefreshAsync();
+            Require(specialist.Role == ShareRole.Admin, "the same VPN account receives the new admin role after refresh");
+            specialist.Save(progress with { Title = "Cập nhật bởi Admin mới" }, progress);
         }
 
         await ExpectSharingFailure(first.Remote!.RefreshAsync, "Không kết nối");
@@ -72,6 +100,7 @@ internal static partial class Verification
         await restartedClient.Remote!.RefreshAsync();
         Require(restartedHost.Hosting && restartedClient.Store.Load().Count == 1 && restartedClient.Remote.ConnectionError is null,
             "the paired device reconnects after both programs restart");
+        Require((await restartedHost.ListMembersAsync()).Single().Role == ShareRole.Admin, "member roles survive a VPN host restart");
     }
 
     private static void VerifySharingUi(string output)
@@ -82,24 +111,168 @@ internal static partial class Verification
         {
             host.Local.Save(new WorkItem { Title = "Nhiệm vụ trên máy chủ" }, null);
             Task.Run(() => host.HostAsync(IPAddress.Loopback, ShareTestPort())).GetAwaiter().GetResult();
+            Task.Run(async () =>
+            {
+                await host.AddUserAsync("Admin giao diện", "admin-ui", TestAccountPassword);
+                await host.PromoteMemberAsync((await host.ListMembersAsync()).Single().Id);
+            }).GetAwaiter().GetResult();
             var window = new MainWindow(client.Local, verification: true, sharing: client)
                 { WindowState = WindowState.Normal, Width = 1200, Height = 780 };
             window.Show();
             window.DataNav.IsChecked = true;
+            Require(!window.RefreshHeaderButton.IsVisible, "the refresh shortcut is hidden for local data");
             window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 var dialog = window.OwnedWindows.OfType<SharingDialog>().Single();
                 dialog.ModeBox.SelectedIndex = 2;
-                dialog.InviteBox.Password = host.Host!.Invite.Encode();
+                dialog.ServerBox.Text = host.MemberEndpoint.Encode();
+                dialog.UsernameBox.Text = "admin-ui";
                 CaptureWindow(dialog, Path.Combine(output, "sharing-dialog.png"));
+                dialog.PasswordField.Password = TestAccountPassword;
                 dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }));
             window.SharingSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(client.Remote?.HasSnapshot == true && window.SourceStatus.Text == "Dữ liệu dùng chung" &&
-                window.WorkGrid.Items.Count == 1 && !window.BackupCard.IsVisible,
+                window.WorkGrid.Items.Count == 1 && !window.BackupCard.IsVisible && window.RefreshSharedButton.IsVisible,
                 "a user can join the shared database through the Data page");
             CaptureWindow(window, Path.Combine(output, "sharing-connected.png"));
+
+            window.PetitionsNav.IsChecked = true;
+            PickFilter(window.StatusBox, "Hoàn thành trễ");
+            PickFilter(window.PetitionStatusBox, "Hoàn thành trễ");
+            var completed = WorkItem.Today;
+            host.Local.Save(new WorkItem { Title = "Nhiệm vụ vừa thêm trên máy chủ", Category = "Nhóm phối hợp mới",
+                CustomStatus = "Đã đối chiếu", Due = completed.AddDays(-1), Completed = completed }, null);
+            host.Local.SavePetition(new Petition { Content = "Hồ sơ vừa thêm trên máy chủ", Category = "Phân loại mới",
+                ReceivedText = WorkItem.Format(completed.AddDays(-3)),
+                Steps = [new() { DeadlineText = WorkItem.Format(completed.AddDays(-1)), CompletedOn = completed, Progress = "Đã thông báo kết quả" }] });
+            Require(window.RefreshHeaderButton.IsVisible && window.WorkGrid.Items.Count == 0 && window.PetitionGrid.Items.Count == 0,
+                "late filters remain empty before polling the new shared records");
+            var refreshFrame = new DispatcherFrame();
+            var refreshTimeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            refreshTimeout.Tick += (_, _) => refreshFrame.Continue = false;
+            void StopAfterRefresh(object sender, DependencyPropertyChangedEventArgs args)
+            {
+                if (window.RefreshHeaderButton.IsEnabled) refreshFrame.Continue = false;
+            }
+            window.RefreshHeaderButton.IsEnabledChanged += StopAfterRefresh;
+            window.RefreshHeaderButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!window.RefreshHeaderButton.IsEnabled)
+            {
+                refreshTimeout.Start();
+                Dispatcher.PushFrame(refreshFrame);
+                refreshTimeout.Stop();
+            }
+            window.RefreshHeaderButton.IsEnabledChanged -= StopAfterRefresh;
+            Require(window.WorkGrid.Items.Count == 1 && window.PetitionGrid.Items.Count == 1 &&
+                window.PetitionFooter.Text == "Đã làm mới dữ liệu.",
+                "shared refresh immediately adds matching records to both active late filters");
+            PickFilter(window.WorkCategoryFilter, "Nhóm phối hợp mới");
+            PickFilter(window.StatusBox, "Đã đối chiếu");
+            PickFilter(window.PetitionCategoryFilter, "Phân loại mới");
+            PickFilter(window.PetitionStatusBox, "Đã thông báo kết quả");
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<DateFilterDialog>().Single();
+                PickFilter(dialog.FieldBox, "Ngày hoàn thành");
+                dialog.PeriodBox.SelectedIndex = (int)DatePeriod.Day;
+                dialog.StartBox.SelectedDate = completed.ToDateTime(TimeOnly.MinValue);
+                dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            window.PetitionDatesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var workReport = window.CreateStatisticsReport(false, null);
+            var petitionReport = window.CreateStatisticsReport(true, null);
+            Require(window.WorkGrid.Items.Count == 1 && window.PetitionGrid.Items.Count == 1 &&
+                workReport.Entries.Length == 1 && workReport.Selection.Contains("Nhóm phối hợp mới") && workReport.Selection.Contains("Đã đối chiếu") &&
+                petitionReport.Entries.Length == 1 && petitionReport.Selection.Contains("Phân loại mới") && petitionReport.Selection.Contains("Đã thông báo kết quả") &&
+                petitionReport.Selection.Contains("Ngày hoàn thành") && window.PetitionDateSummary.IsVisible,
+                "new category and progress choices combine with date filters and are reflected in reports");
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            CaptureWindow(window, Path.Combine(output, "sharing-refresh.png"));
             window.Close();
+
+            ShareEndpoint? specialistEndpoint = null;
+            var hostWindow = new MainWindow(host.Local, verification: true, sharing: host)
+                { WindowState = WindowState.Normal, Width = 1200, Height = 780 };
+            hostWindow.Show();
+            hostWindow.DataNav.IsChecked = true;
+            hostWindow.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            Require(hostWindow.ManageMembersButton.IsVisible, $"the host admin can open member management (hosting: {host.Hosting}, " +
+                $"window: {hostWindow.IsVisible}, data page: {hostWindow.DataPage.Visibility}, button: {hostWindow.ManageMembersButton.Visibility})");
+            hostWindow.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var dialog = hostWindow.OwnedWindows.OfType<MemberAccessDialog>().Single();
+                var createRequested = false;
+                var completion = new DispatcherFrame();
+                var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                timeout.Tick += (_, _) => completion.Continue = false;
+                void AddUserAndReadAddress(object sender, DependencyPropertyChangedEventArgs args)
+                {
+                    if (!dialog.AddUserButton.IsEnabled) return;
+                    if (createRequested)
+                    {
+                        completion.Continue = false;
+                        return;
+                    }
+                    createRequested = true;
+                    dialog.Dispatcher.BeginInvoke(() =>
+                    {
+                        dialog.MemberName.Text = "Chuyên viên giao diện";
+                        dialog.MemberUsername.Text = "chuyen-vien-ui";
+                        dialog.MemberPassword.Password = TestAccountPassword;
+                        dialog.AddUserButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    });
+                }
+                dialog.AddUserButton.IsEnabledChanged += AddUserAndReadAddress;
+                if (dialog.AddUserButton.IsEnabled) AddUserAndReadAddress(dialog, default);
+                timeout.Start();
+                Dispatcher.PushFrame(completion);
+                timeout.Stop();
+                dialog.AddUserButton.IsEnabledChanged -= AddUserAndReadAddress;
+                Require(dialog.MemberPassword.Password.Length == 0 && dialog.MemberList.Items.Count == 2, "adding a user clears the password and lists the new specialist");
+                dialog.MemberList.SelectedItem = dialog.MemberList.Items.OfType<ShareMember>().Single(member => member.Username == "chuyen-vien-ui");
+                Require(dialog.PromoteButton.IsEnabled, "selecting a specialist enables the admin promotion action");
+                specialistEndpoint = ShareEndpoint.Parse(dialog.ServerAddress.Text);
+                dialog.Close();
+            }));
+            hostWindow.ManageMembersButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            hostWindow.Close();
+            Require(specialistEndpoint is not null, "member management supplies a valid server address");
+            Task.Run(() => client.SignInAsync(specialistEndpoint!, "chuyen-vien-ui", TestAccountPassword)).GetAwaiter().GetResult();
+            var specialistWindow = new MainWindow(client.Local, verification: true, sharing: client)
+                { WindowState = WindowState.Normal, Width = 1200, Height = 780 };
+            specialistWindow.Show();
+            specialistWindow.TasksNav.IsChecked = true;
+            Require(!specialistWindow.NewButton.IsVisible && !specialistWindow.WorkDeleteButton.IsVisible &&
+                specialistWindow.SharingRoleText.Text == "chuyen-vien-ui · Vai trò: Chuyên viên" && specialistWindow.ManageMembersButton.Visibility == Visibility.Collapsed,
+                "the specialist window hides write and member management actions reserved for admins");
+            specialistWindow.WorkGrid.SelectedIndex = 0;
+            specialistWindow.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var editor = specialistWindow.OwnedWindows.OfType<WorkEditor>().Single();
+                Require(editor.TitleBox.IsReadOnly && editor.DueBox.IsReadOnly && editor.DoneNoteBox.IsReadOnly && !editor.StateBox.IsEnabled &&
+                    !editor.DoneBox.IsReadOnly && !editor.DueNoteBox.IsReadOnly && !editor.ResultBox.IsReadOnly && !editor.DescriptionBox.IsReadOnly &&
+                    editor.SaveButton.IsVisible && !editor.DeleteButton.IsVisible, "the specialist work editor exposes only the requested fields");
+                editor.Close();
+            }));
+            specialistWindow.EditButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            specialistWindow.PetitionsNav.IsChecked = true;
+            specialistWindow.PetitionGrid.SelectedIndex = 0;
+            specialistWindow.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var editor = specialistWindow.OwnedWindows.OfType<PetitionEditor>().Single();
+                Require(editor.ContentBox.IsReadOnly && editor.CompletedOnBox.IsReadOnly && editor.SaveButton.Visibility == Visibility.Collapsed &&
+                    editor.AddStepButton.Visibility == Visibility.Collapsed, "a specialist can open a petition in read-only mode");
+                editor.Close();
+            }));
+            specialistWindow.PetitionOpenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            specialistWindow.DataNav.IsChecked = true;
+            specialistWindow.SignOutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(client.Remote is null && client.Client is null && client.LastServer == specialistEndpoint &&
+                specialistWindow.SignInNavButton.Visibility == Visibility.Visible && specialistWindow.WorkGrid.Items.Count == 0,
+                "signing out clears the workspace credentials and closes shared data");
+            specialistWindow.Close();
         }
         finally
         {

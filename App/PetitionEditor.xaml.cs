@@ -10,7 +10,7 @@ namespace DangUy;
 public partial class PetitionEditor : Window
 {
     private readonly Petition original;
-    private readonly List<PetitionStep> steps;
+    private readonly List<(PetitionStep Step, string CompletedText)> steps;
     private readonly SelectionCatalog catalog;
     private readonly IReadOnlyList<Petition> choices;
     private readonly Func<Window, bool>? delete;
@@ -22,14 +22,15 @@ public partial class PetitionEditor : Window
     internal Petition? Result { get; private set; }
 
     internal PetitionEditor(Petition? petition, IReadOnlyList<Petition> choices, SelectionCatalog catalog,
-        Func<Window, bool>? delete = null, Func<Petition, Task>? persist = null)
+        Func<Window, bool>? delete = null, Func<Petition, Task>? persist = null, bool readOnly = false)
     {
         this.catalog = catalog;
         this.choices = choices;
         this.delete = delete;
         this.persist = persist;
         original = petition ?? new Petition();
-        steps = petition is null ? original.Steps.ToList() : original.Steps.Where(step => step.HasDetails).ToList();
+        steps = original.Steps.Where(step => petition is null || step.HasDetails)
+            .Select(step => (step, WorkItem.Format(step.CompletedOn))).ToList();
 
         InitializeComponent();
         DeleteButton.Visibility = delete is null ? Visibility.Collapsed : Visibility.Visible;
@@ -41,7 +42,18 @@ public partial class PetitionEditor : Window
         ContentBox.Text = original.Content;
         catalog.Populate(SelectionList.PetitionCategory, CategoryBox, CategorySuggestions, original.Category);
         catalog.Populate(SelectionList.PetitionProgress, ProgressBox, ProgressSuggestions, "");
+        if (readOnly)
+        {
+            NumberBox.IsReadOnly = ReceivedBox.IsReadOnly = SenderBox.IsReadOnly = ContentBox.IsReadOnly = DeadlineBox.IsReadOnly =
+                AcceptedBox.IsReadOnly = ReturnedBox.IsReadOnly = ReferredBox.IsReadOnly = NoteBox.IsReadOnly = CompletedOnBox.IsReadOnly = true;
+            CategoryBox.IsEnabled = ProgressBox.IsEnabled = false;
+            EditCategoriesButton.Visibility = EditProgressButton.Visibility = AddStepButton.Visibility = RemoveStepButton.Visibility =
+                SaveButton.Visibility = Visibility.Collapsed;
+        }
         RebuildSteps(steps.Count == 0 ? -1 : 0);
+        DeadlineBox.TextChanged += (_, _) => UpdateCompletionPreview();
+        CompletedOnBox.TextChanged += (_, _) => UpdateCompletionPreview();
+        ReceivedBox.TextChanged += (_, _) => UpdateCompletionPreview();
     }
 
     private IEnumerable<string> CategorySuggestions => choices.Select(row => row.Category);
@@ -67,19 +79,21 @@ public partial class PetitionEditor : Window
     {
         activeStep = index;
         if (index < 0) return;
-        var step = steps[index];
+        var (step, completedText) = steps[index];
         AcceptedBox.Text = step.Accepted;
         ReturnedBox.Text = step.Returned;
         ReferredBox.Text = step.Referred;
         DeadlineBox.Text = step.DeadlineText;
+        CompletedOnBox.Text = completedText;
         NoteBox.Text = step.Note;
         ProgressBox.Text = step.Progress;
+        UpdateCompletionPreview();
     }
 
     private void CaptureStep()
     {
         if (activeStep < 0) return;
-        steps[activeStep] = new PetitionStep
+        var step = new PetitionStep
         {
             Accepted = AcceptedBox.Text.Trim(),
             Returned = ReturnedBox.Text.Trim(),
@@ -88,6 +102,23 @@ public partial class PetitionEditor : Window
             Note = NoteBox.Text.Trim(),
             Progress = ProgressBox.Text.Trim()
         };
+        steps[activeStep] = (step, CompletedOnBox.Text.Trim());
+    }
+
+    private void UpdateCompletionPreview()
+    {
+        var completed = PetitionStep.ParseDate(CompletedOnBox.Text.Trim());
+        var received = PetitionStep.ParseDate(ReceivedBox.Text.Trim());
+        if (completed is null || !WorkItem.IsCompletionDateValid(completed, received))
+        {
+            CompletionPreview.Text = "";
+            return;
+        }
+
+        var step = new PetitionStep { DeadlineText = DeadlineBox.Text, CompletedOn = completed };
+        var delay = step.CompletionDelay();
+        CompletionPreview.Text = PetitionStep.CompletionLabel(delay);
+        CompletionPreview.SetResourceReference(TextBlock.ForegroundProperty, delay > 0 ? "Red" : "CompletedAccent");
     }
 
     private void StepChanged(object sender, SelectionChangedEventArgs e)
@@ -100,7 +131,7 @@ public partial class PetitionEditor : Window
     private void AddStep(object sender, RoutedEventArgs e)
     {
         CaptureStep();
-        steps.Add(new PetitionStep());
+        steps.Add((new PetitionStep(), ""));
         RebuildSteps(steps.Count - 1);
     }
 
@@ -126,11 +157,31 @@ public partial class PetitionEditor : Window
             return;
         }
         CaptureStep();
+        var receivedText = ReceivedBox.Text.Trim();
+        var received = PetitionStep.ParseDate(receivedText);
+        var savedSteps = new List<PetitionStep>();
+        for (var index = 0; index < steps.Count; index++)
+        {
+            var (step, completedText) = steps[index];
+            var completed = PetitionStep.ParseDate(completedText);
+            var error = completedText.Length > 0 && completed is null ? "Nhập ngày hoàn thành theo dạng dd/mm/yyyy." :
+                !WorkItem.IsCompletionDateValid(completed, received) ? "Ngày hoàn thành phải từ ngày nhận đơn trở đi." : null;
+            if (error is not null)
+            {
+                StepBox.SelectedIndex = index;
+                ValidationText.Text = error;
+                CompletedOnBox.BringIntoView();
+                CompletedOnBox.Focus();
+                return;
+            }
+            step = step with { CompletedOn = completed };
+            if (step.HasDetails) savedSteps.Add(step);
+        }
         var result = original with
         {
-            Number = NumberBox.Text.Trim(), ReceivedText = ReceivedBox.Text.Trim(), Sender = SenderBox.Text.Trim(),
+            Number = NumberBox.Text.Trim(), ReceivedText = receivedText, Sender = SenderBox.Text.Trim(),
             Content = content, Category = CategoryBox.Text.Trim(),
-            Steps = steps.Where(step => step.HasDetails).ToArray()
+            Steps = savedSteps.ToArray()
         };
         if (persist is not null)
         {

@@ -42,7 +42,7 @@
             <TextBox x:Name="YearBox" Width="102" MaxLength="4" />
           </StackPanel>
         </StackPanel>
-        <TextBlock x:Name="ErrorText" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Red}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
       </StackPanel>
     </Border>
     <DockPanel Margin="0,14,0,0" LastChildFill="False">

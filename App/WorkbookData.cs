@@ -65,7 +65,7 @@ internal static class WorkbookData
         var row = 2;
         foreach (var item in items)
         {
-            var values = new[] { WorkItem.ScopeLabel(item.Scope), item.Code, "", item.Title, item.Category, item.Owners, "", item.DueNote, "", item.DeadlineLabel(today), item.Result, item.Description, item.SourceLabel, item.OriginLabel };
+            var values = new[] { item.ScopeDisplay, item.Code, "", item.Title, item.Category, item.Owners, "", item.DueNote, "", item.ProgressLabel(today), item.Result, item.Description, item.SourceLabel, item.OriginLabel };
             for (var i = 0; i < values.Length; i++) sheet.Cell(row, i + 1).Value = values[i];
             SetDate(sheet.Cell(row, 3), item.Issued);
             SetDate(sheet.Cell(row, 7), item.Due);

@@ -62,7 +62,7 @@ internal sealed record ShareInvite(string Address, int Port, string Fingerprint,
                 .Select(item => new SharedAddress(item.Address, $"{item.Address} ({adapter.Name})")))
             .OrderByDescending(item => item.Label.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    private static bool IsPrivateAddress(IPAddress address)
+    internal static bool IsPrivateAddress(IPAddress address)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork) return false;
         var bytes = address.GetAddressBytes();
@@ -71,7 +71,7 @@ internal sealed record ShareInvite(string Address, int Port, string Fingerprint,
     }
 }
 
-internal sealed record ShareHostConfig(ShareInvite Invite, byte[] Certificate)
+internal sealed record ShareHostConfig(ShareInvite Invite, byte[] Certificate, bool RolesEnabled = false)
 {
     internal static ShareHostConfig Create(IPAddress address, int port)
     {
@@ -80,17 +80,18 @@ internal sealed record ShareHostConfig(ShareInvite Invite, byte[] Certificate)
         var now = DateTimeOffset.UtcNow;
         using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddYears(5));
         var fingerprint = certificate.GetCertHashString(HashAlgorithmName.SHA256);
-        return new(new(address.ToString(), port, fingerprint, Convert.ToHexString(RandomNumberGenerator.GetBytes(32))),
-            certificate.Export(X509ContentType.Pfx));
+        return new(new(address.ToString(), port, fingerprint, SharedAccess.NewKey()),
+            certificate.Export(X509ContentType.Pfx), RolesEnabled: true);
     }
 }
 
-internal enum ShareOperation { Snapshot, History, SaveWork, SavePetition, ImportWork, ImportPetitions, DeleteWork, DeletePetitions, UndoWork, UndoPetitions, SetOption }
+internal enum ShareOperation { Snapshot, History, SaveWork, SavePetition, ImportWork, ImportPetitions, DeleteWork, DeletePetitions, UndoWork, UndoPetitions, SetOption, ListMembers, AddMember, PromoteMember }
 internal sealed record ShareRequest(ShareOperation Operation, Guid Device, JsonElement Data);
 internal sealed record ShareEdit<T>(T Item, T? Previous) where T : class;
 internal sealed record ShareOption(string Key, string Value);
 internal sealed record ShareSnapshot(WorkItem[] Work, Petition[] Petitions, bool UndoWork, bool UndoPetitions, Dictionary<string, string> Options);
-internal sealed record ShareResponse(JsonElement? Snapshot = null, string[]? History = null, int Count = 0, string? Error = null);
+internal sealed record ShareResponse(JsonElement? Snapshot = null, string[]? History = null, int Count = 0, string? Error = null,
+    ShareRole? Role = null, ShareMember[]? Members = null, bool SupportsAccounts = false);
 
 internal static class SharedProtocol
 {

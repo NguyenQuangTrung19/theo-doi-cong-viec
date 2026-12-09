@@ -1,11 +1,12 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace DangUy;
 
-internal enum PetitionFilter { All, Completed, Open, Soon, Overdue }
+internal enum PetitionFilter { All, Completed, Open, Soon, Overdue, CompletedOnTime, CompletedLate, CustomProgress }
 
 internal sealed record PetitionStep
 {
@@ -17,17 +18,28 @@ internal sealed record PetitionStep
     public string Returned { get; init; } = "";
     public string Referred { get; init; } = "";
     public string DeadlineText { get; init; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? CompletedOn { get; init; }
     public string Note { get; init; } = "";
     public string Progress { get; init; } = "";
 
-    public bool HasDetails => Accepted.Length + Returned.Length + Referred.Length + DeadlineText.Length + Note.Length + Progress.Length > 0;
-    public bool IsCompleted => string.Join(' ', WorkItem.SearchKey(Progress).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+    public bool HasDetails => CompletedOn.HasValue || Accepted.Length + Returned.Length + Referred.Length + DeadlineText.Length + Note.Length + Progress.Length > 0;
+    public bool IsCompleted => CompletedOn.HasValue || string.Join(' ', WorkItem.SearchKey(Progress).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         .TrimEnd('.') is "hoan thanh" or "da hoan thanh" or "da giai quyet";
 
     public static DateOnly? ParseDate(string value) =>
         DateOnly.TryParseExact(value, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
 
     public DateOnly? Deadline => DatePattern.Matches(DeadlineText).Select(match => ParseDate(match.Value)).Max();
+
+    public int? CompletionDelay() => CompletedOn is { } done && Deadline is { } due ? Math.Max(0, done.DayNumber - due.DayNumber) : null;
+
+    public static string CompletionLabel(int? delay) => delay switch
+    {
+        > 0 => $"Hoàn thành trễ {delay} ngày",
+        0 => "Hoàn thành đúng hạn",
+        _ => "Hoàn thành"
+    };
 }
 
 internal sealed record Petition
@@ -46,6 +58,18 @@ internal sealed record Petition
 
     public DateOnly? Received => PetitionStep.ParseDate(ReceivedText);
     public bool IsCompleted => Steps.Length > 0 && Steps.All(step => step.IsCompleted);
+
+    [JsonIgnore]
+    public DateOnly? CompletedOn => Steps.All(step => step.CompletedOn.HasValue) ? Steps.Max(step => step.CompletedOn) : null;
+
+    public int? CompletionDelay()
+    {
+        if (!IsCompleted) return null;
+        var delays = Steps.Select(step => step.CompletionDelay()).ToArray();
+        var longest = delays.Max();
+        return longest > 0 || delays.All(delay => delay.HasValue) ? longest : null;
+    }
+
     public DateOnly? Deadline
     {
         get

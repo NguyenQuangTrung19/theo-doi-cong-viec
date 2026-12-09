@@ -17,7 +17,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border Background="{StaticResource TrackTint}">
+            <Border Background="{DynamicResource TrackTint}">
               <ContentPresenter
                                 Content="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
             </Border>
@@ -31,21 +31,21 @@
           <ControlTemplate TargetType="CheckBox">
             <Border Background="Transparent">
               <Grid x:Name="Mark" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border x:Name="Frame" BorderBrush="{StaticResource Muted}" Background="{StaticResource Surface}" BorderThickness="1" CornerRadius="2" />
-                <Path x:Name="Tick" Data="M 3,7 L 6,10 L 11,4" Stroke="{StaticResource Ink}" StrokeThickness="1.5" Visibility="Collapsed" />
-                <Border x:Name="Mixed" Width="8" Height="2" CornerRadius="1" Background="{StaticResource Ink}" Visibility="Collapsed" />
+                <Border x:Name="Frame" BorderBrush="{DynamicResource Muted}" Background="{DynamicResource Surface}" BorderThickness="1" CornerRadius="2" />
+              <Path x:Name="Tick" Data="M 3,7 L 6,10 L 11,4" Stroke="{DynamicResource BrandInk}" StrokeThickness="1.5" Visibility="Collapsed" />
+                <Border x:Name="Mixed" Width="8" Height="2" CornerRadius="1" Background="{DynamicResource Ink}" Visibility="Collapsed" />
               </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Frame" Property="Background" Value="{StaticResource Brand}" />
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Brand}" />
                 <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
               </Trigger>
               <Trigger Property="IsChecked" Value="{x:Null}">
                 <Setter TargetName="Mixed" Property="Visibility" Value="Visible" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Focus}" />
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Focus}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="Frame" Property="BorderThickness" Value="2" />
@@ -61,7 +61,7 @@
     <Style x:Key="CheckableGridCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
       <Style.Triggers>
         <DataTrigger Binding="{Binding Check.IsChecked}" Value="True">
-          <Setter Property="Background" Value="{StaticResource SelectedTint}" />
+          <Setter Property="Background" Value="{DynamicResource SelectedTint}" />
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -70,14 +70,14 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="DataGridRowHeader">
-            <Border x:Name="RowHeaderBackground" Background="Transparent" BorderBrush="{StaticResource TrackTint}" BorderThickness="0,0,0,1">
+            <Border x:Name="RowHeaderBackground" Background="Transparent" BorderBrush="{DynamicResource TrackTint}" BorderThickness="0,0,0,1">
               <CheckBox x:Name="SelectRowBox" Style="{StaticResource GridCheckBox}" ToolTip="Chọn dòng này"
                         AutomationProperties.Name="Chọn dòng này"
                         IsChecked="{Binding DataContext.Check.IsChecked, RelativeSource={RelativeSource AncestorType=DataGridRow}, Mode=TwoWay}" />
             </Border>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding DataContext.Check.IsChecked, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
-                <Setter TargetName="RowHeaderBackground" Property="Background" Value="{StaticResource SelectedTint}" />
+                <Setter TargetName="RowHeaderBackground" Property="Background" Value="{DynamicResource SelectedTint}" />
               </DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -101,9 +101,9 @@
     </DataTemplate>
   </Window.Resources>
 
-  <Grid Background="{StaticResource Canvas}">
+  <Grid Background="{DynamicResource Canvas}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="217" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-    <Border Background="{StaticResource Sidebar}" Padding="17,23,17,17">
+    <Border Background="{DynamicResource Sidebar}" Padding="17,23,17,17">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top">
           <Grid Margin="3,4,0,32">
@@ -111,7 +111,7 @@
             <Image Source="{StaticResource BrandMark}" Width="42" Height="42" VerticalAlignment="Center" HorizontalAlignment="Left" />
             <StackPanel Grid.Column="1">
               <TextBlock Text="Theo dõi công việc" FontWeight="SemiBold" Foreground="White" FontSize="15" />
-              <TextBlock Text="Văn phòng Đảng ủy" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" Margin="0,3,0,0" />
+              <TextBlock Text="Văn phòng Đảng ủy" Foreground="{DynamicResource SidebarMuted}" FontSize="11.5" Margin="0,3,0,0" />
             </StackPanel>
           </Grid>
           <RadioButton x:Name="DashboardNav" GroupName="Pages" Style="{StaticResource Nav}" Tag="0" Checked="Navigate" IsChecked="True">
@@ -136,10 +136,13 @@
           </RadioButton>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="3,0,1,0">
-          <Border Background="{StaticResource SidebarLine}" Height="1" Margin="0,0,0,11" />
-          <TextBlock x:Name="SourceStatus" Text="Dữ liệu lưu trên máy" TextWrapping="Wrap" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" />
-          <TextBlock Text="Múi giờ Việt Nam" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
-          <TextBlock x:Name="VersionText" Foreground="{StaticResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
+          <Button x:Name="SignInNavButton" Style="{StaticResource SidebarButton}" Content="Đăng nhập" Click="SignIn" Visibility="Collapsed" Margin="0,0,0,8" />
+          <Button x:Name="AppearanceButton" Style="{StaticResource SidebarButton}" Content="Chế độ tối" Click="ToggleAppearance"
+                  local:ButtonIcon.Glyph="{StaticResource IconMoon}" Margin="0,0,0,12" />
+          <Border Background="{DynamicResource SidebarLine}" Height="1" Margin="0,0,0,11" />
+          <TextBlock x:Name="SourceStatus" Text="Dữ liệu lưu trên máy" TextWrapping="Wrap" Foreground="{DynamicResource SidebarMuted}" FontSize="11.5" />
+          <TextBlock Text="Múi giờ Việt Nam" Foreground="{DynamicResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
+          <TextBlock x:Name="VersionText" Foreground="{DynamicResource SidebarMuted}" FontSize="11.5" Margin="0,4,0,0" />
         </StackPanel>
         <Border />
       </DockPanel>
@@ -150,12 +153,14 @@
       <Grid Margin="0,0,0,15">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel>
-          <TextBlock x:Name="DateHeading" Foreground="{StaticResource Muted}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock x:Name="DateHeading" Foreground="{DynamicResource Muted}" FontSize="13" FontWeight="SemiBold" />
           <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,4,0,0">
             <TextBlock x:Name="PageHeading" Style="{StaticResource Display}" Text="Tổng quan công việc" />
           </Viewbox>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="5,0,0,3">
+          <Button x:Name="RefreshHeaderButton" local:ButtonIcon.Glyph="{StaticResource IconRefreshCw}" Content="Làm mới dữ liệu"
+                  Click="ReloadSharedData" ToolTip="Tải những thay đổi đã lưu từ các máy khác" Margin="0,0,8,0" Visibility="Collapsed" />
           <Button x:Name="ReportButton" local:ButtonIcon.Glyph="{StaticResource IconFileDown}" Content="Xuất báo cáo" Click="OpenStatisticsReport" Margin="0,0,8,0" />
           <Button x:Name="NewButton" Style="{StaticResource Primary}" local:ButtonIcon.Glyph="{StaticResource IconPlus}" Content="Thêm nhiệm vụ" Click="NewTask" />
         </StackPanel>
@@ -170,7 +175,7 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="Nhiệm vụ từ" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,0,7,0" />
-              <ComboBox x:Name="WorkOriginFilter" DisplayMemberPath="Label" Width="123" Margin="0,2,9,2" SelectionChanged="FilterChanged" AutomationProperties.Name="Nhiệm vụ từ" />
+              <ComboBox x:Name="WorkOriginFilter" DisplayMemberPath="Label" Width="148" Margin="0,2,9,2" SelectionChanged="FilterChanged" AutomationProperties.Name="Nhiệm vụ từ" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="Phụ trách" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Margin="0,0,7,0" />
@@ -178,7 +183,7 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal">
               <Button x:Name="WorkDatesButton" local:ButtonIcon.Glyph="{StaticResource IconListFilter}" Content="Lọc thời gian" Click="EditWorkDates" Padding="7,5" MinHeight="34" Margin="0,2,3,2" />
-              <Button Content="Xóa lọc" Click="ClearFilters" FontSize="13" Padding="5,4" MinHeight="34" Margin="0,2" BorderThickness="0" Foreground="{StaticResource Teal}" />
+              <Button Content="Xóa lọc" Click="ClearFilters" FontSize="13" Padding="5,4" MinHeight="34" Margin="0,2" BorderThickness="0" Foreground="{DynamicResource Teal}" />
             </StackPanel>
           </WrapPanel>
           <TextBlock x:Name="WorkDateSummary" Style="{StaticResource Caption}" Margin="2,4,0,2" Visibility="Collapsed" TextWrapping="Wrap" />
@@ -196,7 +201,7 @@
                 <Grid Margin="0,12,0,0" MinHeight="152">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="144" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                   <Grid Width="136" Height="136" HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <local:StatusRing x:Name="StatusDonut" IsHitTestVisible="False" />
+                    <local:StatusRing x:Name="StatusDonut" TrackBrush="{DynamicResource TrackTint}" IsHitTestVisible="False" />
                     <Button Click="MetricClicked" Tag="All" ToolTip="Mở tất cả nhiệm vụ theo bộ lọc" Style="{StaticResource ChartLink}"
                             HorizontalContentAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8,5"
                             AutomationProperties.Name="Mở tất cả nhiệm vụ theo bộ lọc">
@@ -232,7 +237,7 @@
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="94"/><ColumnDefinition Width="*"/><ColumnDefinition Width="29"/></Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontSize="12" />
-                        <ProgressBar Value="{Binding Scale, Mode=OneWay}" Maximum="100" Grid.Column="1" Height="9" VerticalAlignment="Center" Background="{StaticResource TrackTint}"
+                        <ProgressBar Value="{Binding Scale, Mode=OneWay}" Maximum="100" Grid.Column="1" Height="9" VerticalAlignment="Center" Background="{DynamicResource TrackTint}"
                                      Foreground="{Binding Fill}" BorderThickness="0" Focusable="False" IsHitTestVisible="False" />
                         <TextBlock Text="{Binding Count}" Grid.Column="2" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="5,0,0,0" />
                       </Grid>
@@ -256,7 +261,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Button x:Name="PetitionMetricButton" Click="OpenPetitionMetric" Tag="{Binding Filter}" ToolTip="{Binding Tooltip}" AutomationProperties.Name="{Binding Tooltip}"
-                            Style="{StaticResource ChartLink}" Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" Margin="0,0,5,0" Padding="8,6">
+                            Style="{StaticResource ChartLink}" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Margin="0,0,5,0" Padding="8,6">
                       <StackPanel>
                         <TextBlock Text="{Binding Count}" Foreground="{Binding Accent}" FontSize="23" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Label}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
@@ -276,17 +281,17 @@
                     <Grid Margin="0,3,0,4">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="153"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
                       <TextBlock Text="{Binding Label}" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" />
-                      <ProgressBar Grid.Column="1" Height="9" Maximum="100" Value="{Binding Rate, Mode=OneWay}" Foreground="{StaticResource Brand}" Background="{StaticResource TrackTint}" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}" />
+                      <ProgressBar Grid.Column="1" Height="9" Maximum="100" Value="{Binding Rate, Mode=OneWay}" Foreground="{DynamicResource Brand}" Background="{DynamicResource TrackTint}" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}" />
                       <TextBlock Text="{Binding TotalLabel}" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Caption}" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <DockPanel>
-                <Button x:Name="UndatedLink" Click="MetricClicked" Tag="Undated" DockPanel.Dock="Right" Style="{StaticResource ChartLink}" MinHeight="23" Foreground="{StaticResource Teal}" FontSize="11.5" />
+                <Button x:Name="UndatedLink" Click="MetricClicked" Tag="Undated" DockPanel.Dock="Right" Style="{StaticResource ChartLink}" MinHeight="23" Foreground="{DynamicResource Teal}" FontSize="11.5" />
                 <TextBlock Text="Đã hoàn thành / tổng số" VerticalAlignment="Center" Style="{StaticResource Caption}" />
               </DockPanel>
-              <Expander Header="Chi tiết theo đơn vị và cán bộ" Foreground="{StaticResource Teal}" FontWeight="SemiBold" Margin="0,8,0,0">
+              <Expander Header="Chi tiết theo đơn vị và cán bộ" Foreground="{DynamicResource Teal}" FontWeight="SemiBold" Margin="0,8,0,0">
                 <StackPanel Margin="0,7,0,0">
                   <DataGrid x:Name="OwnerStats" RowHeight="31" MaxHeight="370" FontWeight="Normal" AutomationProperties.Name="Tiến độ theo người phụ trách">
                     <DataGrid.Columns>
@@ -318,15 +323,22 @@
       <Border x:Name="TasksPage" Grid.Row="2" Style="{StaticResource Card}" Visibility="Collapsed" Padding="0" ClipToBounds="True">
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <DockPanel Margin="11,10,11,9">
-            <Button x:Name="WorkDeleteButton" DockPanel.Dock="Right" Foreground="{StaticResource Red}" Content="Xóa nhiệm vụ" Click="DeleteSelectedWork" IsEnabled="False" Margin="8,0,0,0" />
-            <Button x:Name="EditButton" DockPanel.Dock="Right" Content="Mở nhiệm vụ" Click="OpenSelected" IsEnabled="False" Margin="8,0,0,0" />
-            <ComboBox x:Name="StatusBox" Width="161" DockPanel.Dock="Right" DisplayMemberPath="Label" SelectionChanged="FilterChanged" Margin="8,0,0,0" AutomationProperties.Name="Trạng thái" />
-            <Grid>
-              <TextBox x:Name="SearchBox" TextChanged="SearchChanged" AutomationProperties.Name="Tìm theo nội dung, số văn bản hoặc người phụ trách" />
-              <TextBlock x:Name="SearchHint" Text="Tìm nội dung hoặc số văn bản" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}" />
-            </Grid>
-          </DockPanel>
+          <StackPanel Margin="11,10,11,9">
+            <DockPanel>
+              <Button x:Name="WorkDeleteButton" DockPanel.Dock="Right" Foreground="{DynamicResource Red}" Content="Xóa nhiệm vụ" Click="DeleteSelectedWork" IsEnabled="False" Margin="8,0,0,0" />
+              <Button x:Name="EditButton" DockPanel.Dock="Right" Content="Mở nhiệm vụ" Click="OpenSelected" IsEnabled="False" Margin="8,0,0,0" />
+              <Grid>
+                <TextBox x:Name="SearchBox" TextChanged="SearchChanged" AutomationProperties.Name="Tìm theo nội dung, số văn bản hoặc người phụ trách" />
+                <TextBlock x:Name="SearchHint" Text="Tìm nội dung hoặc số văn bản" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" />
+              </Grid>
+            </DockPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+              <ComboBox x:Name="WorkCategoryFilter" Width="184" DisplayMemberPath="Label" SelectionChanged="FilterChanged" Margin="0,0,8,0"
+                        ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Nhóm công việc" />
+              <ComboBox x:Name="StatusBox" Width="212" DisplayMemberPath="Label" SelectionChanged="FilterChanged"
+                        ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Trạng thái" />
+            </StackPanel>
+          </StackPanel>
           <DataGrid x:Name="WorkGrid" Grid.Row="1" SelectionMode="Extended" HeadersVisibility="All" RowHeaderWidth="40" RowHeaderStyle="{StaticResource SelectionRowHeader}" CellStyle="{StaticResource CheckableGridCell}"
                     SelectionChanged="WorkSelectionChanged" MouseDoubleClick="GridDoubleClick" PreviewKeyDown="WorkGridKeyDown" EnableRowVirtualization="True" CanUserResizeRows="False" AutomationProperties.Name="Danh sách nhiệm vụ">
             <DataGrid.Tag>
@@ -355,18 +367,22 @@
           <StackPanel Margin="11,10,11,9">
             <DockPanel>
               <Button x:Name="PetitionImportButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconFileUp}" Content="Nhập Excel" Click="ImportPetitions" Margin="8,0,0,0" />
-              <Button x:Name="PetitionDeleteButton" DockPanel.Dock="Right" Foreground="{StaticResource Red}" Content="Xóa hồ sơ" Click="DeleteSelectedPetition" IsEnabled="False" Margin="8,0,0,0" />
+              <Button x:Name="PetitionDeleteButton" DockPanel.Dock="Right" Foreground="{DynamicResource Red}" Content="Xóa hồ sơ" Click="DeleteSelectedPetition" IsEnabled="False" Margin="8,0,0,0" />
               <Button x:Name="PetitionOpenButton" DockPanel.Dock="Right" Content="Mở hồ sơ" Click="OpenSelectedPetition" IsEnabled="False" Margin="8,0,0,0" />
               <Button x:Name="PetitionDatesButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconListFilter}" Content="Lọc thời gian" Click="EditPetitionDates" Margin="8,0,0,0" />
-              <ComboBox x:Name="PetitionStatusBox" DockPanel.Dock="Right" Width="143" DisplayMemberPath="Label" SelectionChanged="PetitionFilterChanged"
-                        Margin="8,0,0,0" AutomationProperties.Name="Trạng thái đơn thư" />
               <Grid>
                 <TextBox x:Name="PetitionSearch" TextChanged="PetitionFilterChanged" AutomationProperties.Name="Tìm đơn theo tên, nội dung, số thứ tự hoặc phân loại" />
                 <TextBlock x:Name="PetitionSearchHint" Text="Tìm theo tên, nội dung, STT…" Margin="9,0" VerticalAlignment="Center"
-                           IsHitTestVisible="False" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                           IsHitTestVisible="False" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
               </Grid>
             </DockPanel>
-            <TextBlock x:Name="PetitionDateSummary" Style="{StaticResource Caption}" Margin="2,5,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+            <DockPanel Margin="0,7,0,0">
+              <ComboBox x:Name="PetitionCategoryFilter" DockPanel.Dock="Left" Width="184" DisplayMemberPath="Label" SelectionChanged="PetitionFilterChanged"
+                        Margin="0,0,8,0" ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Phân loại đơn" />
+              <ComboBox x:Name="PetitionStatusBox" DockPanel.Dock="Left" Width="212" DisplayMemberPath="Label" SelectionChanged="PetitionFilterChanged"
+                        ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Tiến độ đơn thư" />
+              <TextBlock x:Name="PetitionDateSummary" Style="{StaticResource Caption}" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" TextWrapping="Wrap" />
+            </DockPanel>
           </StackPanel>
           <DataGrid x:Name="PetitionGrid" Grid.Row="1" SelectionMode="Extended" HeadersVisibility="All" RowHeaderWidth="40" RowHeaderStyle="{StaticResource SelectionRowHeader}" CellStyle="{StaticResource CheckableGridCell}"
                     SelectionChanged="PetitionSelectionChanged" MouseDoubleClick="PetitionDoubleClick"
@@ -382,7 +398,8 @@
               <DataGridTextColumn Header="Nội dung vụ việc" Binding="{Binding Item.Content}" Width="*" MinWidth="140" ElementStyle="{StaticResource WrappedCell}" />
               <DataGridTextColumn Header="Phân loại" Binding="{Binding Item.Category}" Width="100" ElementStyle="{StaticResource WrappedCell}" />
               <DataGridTextColumn Header="Hạn xử lý" Binding="{Binding Due}" SortMemberPath="Deadline" Width="91" />
-              <DataGridTextColumn Header="Tiến độ" Binding="{Binding Status}" Width="102" ElementStyle="{StaticResource StatusCell}" />
+              <DataGridTextColumn Header="Ngày hoàn thành" Binding="{Binding Completion}" SortMemberPath="Item.CompletedOn" Width="115" />
+              <DataGridTextColumn Header="Tiến độ" Binding="{Binding Status}" Width="136" ElementStyle="{StaticResource StatusCell}" />
             </DataGrid.Columns>
           </DataGrid>
           <DockPanel Grid.Row="2" Margin="12,9">
@@ -416,16 +433,19 @@
           <Border x:Name="SharingCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
             <TextBlock Text="Dùng chung dữ liệu" Style="{StaticResource SectionTitle}" />
             <TextBlock x:Name="SharingStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="SharingRoleText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed" />
             <WrapPanel>
               <Button x:Name="SharingSettingsButton" Content="Cấu hình kết nối" Click="ConfigureSharing" Margin="0,0,9,4" />
-              <Button x:Name="CopyInviteButton" Content="Sao chép mã kết nối" Click="CopySharedInvite" Margin="0,0,9,4" Visibility="Collapsed" />
-              <Button x:Name="RefreshSharedButton" Content="Tải lại dữ liệu" Click="ReloadSharedData" Margin="0,0,9,4" Visibility="Collapsed" />
+              <Button x:Name="ManageMembersButton" Content="Quản lý người dùng" Click="ManageMembers" Margin="0,0,9,4" Visibility="Collapsed" />
+              <Button x:Name="SignOutButton" Content="Đăng xuất" Click="SignOut" Margin="0,0,9,4" Visibility="Collapsed" />
+              <Button x:Name="RefreshSharedButton" local:ButtonIcon.Glyph="{StaticResource IconRefreshCw}" Content="Làm mới dữ liệu"
+                      Click="ReloadSharedData" Margin="0,0,9,4" Visibility="Collapsed" />
               <Button x:Name="SeedCloudButton" Content="Chuyển dữ liệu từ máy này" Click="SeedCloudData" Margin="0,0,9,4" Visibility="Collapsed" />
             </WrapPanel>
           </StackPanel></Border>
           <Border x:Name="ExcelCard" Style="{StaticResource Card}" Margin="0,0,0,13"><StackPanel>
             <TextBlock Text="Nhập và xuất Excel" Style="{StaticResource SectionTitle}" />
-            <TextBlock Text="Nhập từ mẫu hai sheet công việc. Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
+            <TextBlock x:Name="ExcelHelp" Text="Nhập từ mẫu hai sheet công việc. Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,12" />
             <WrapPanel>
               <Button x:Name="ImportButton" local:ButtonIcon.Glyph="{StaticResource IconFileUp}" Content="Nhập từ Excel" Style="{StaticResource Primary}" Click="ImportWorkbook" Margin="0,0,9,4" />
               <Button local:ButtonIcon.Glyph="{StaticResource IconFileDown}" Content="Xuất danh sách Excel" Click="ExportWorkbook" Margin="0,0,0,4" />

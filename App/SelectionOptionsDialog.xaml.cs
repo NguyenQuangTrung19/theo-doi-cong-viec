@@ -11,6 +11,7 @@ public partial class SelectionOptionsDialog : Window
 {
     private readonly ObservableCollection<string> options;
     private readonly bool ownerNames;
+    internal Dictionary<string, string> Renames { get; } = new(SelectionCatalog.Equality);
 
     internal string[] Result => options.ToArray();
 
@@ -31,12 +32,19 @@ public partial class SelectionOptionsDialog : Window
         Add(sender, e);
     }
 
-    private void Add(object sender, RoutedEventArgs e)
+    private string? ReadOption(string? previous = null)
     {
         var value = NewOption.Text.Trim();
-        if (value.Length == 0) { Message.Text = "Nhập nội dung lựa chọn."; return; }
-        if (ownerNames && value.Contains('+')) { Message.Text = "Thêm từng người hoặc đơn vị riêng."; return; }
-        if (options.Contains(value, SelectionCatalog.Equality)) { Message.Text = "Lựa chọn này đã có."; return; }
+        if (value.Length == 0) Message.Text = "Nhập nội dung lựa chọn.";
+        else if (ownerNames && value.Contains('+')) Message.Text = "Thêm từng người hoặc đơn vị riêng.";
+        else if (options.Any(option => option != previous && SelectionCatalog.Equality.Equals(option, value))) Message.Text = "Lựa chọn này đã có.";
+        else return value;
+        return null;
+    }
+
+    private void Add(object sender, RoutedEventArgs e)
+    {
+        if (ReadOption() is not { } value) return;
         options.Add(value);
         Choices.SelectedItem = value;
         Choices.ScrollIntoView(value);
@@ -45,11 +53,30 @@ public partial class SelectionOptionsDialog : Window
         NewOption.Focus();
     }
 
-    private void SelectionChanged(object sender, SelectionChangedEventArgs e) => RemoveButton.IsEnabled = Choices.SelectedItem is string;
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RenameButton.IsEnabled = RemoveButton.IsEnabled = Choices.SelectedItem is string;
+        if (Choices.SelectedItem is string value) NewOption.Text = value;
+    }
+
+    private void Rename(object sender, RoutedEventArgs e)
+    {
+        if (Choices.SelectedItem is not string oldName || ReadOption(oldName) is not { } value || oldName == value) return;
+        var source = Renames.Remove(oldName, out var original) ? original : oldName;
+        Renames[value] = source;
+        options[Choices.SelectedIndex] = value;
+        Choices.SelectedItem = value;
+        Message.Text = "";
+    }
 
     private void Remove(object sender, RoutedEventArgs e)
     {
-        if (Choices.SelectedItem is string value) options.Remove(value);
+        if (Choices.SelectedItem is string value)
+        {
+            options.Remove(value);
+            Renames.Remove(value);
+            NewOption.Clear();
+        }
         Message.Text = "";
     }
 

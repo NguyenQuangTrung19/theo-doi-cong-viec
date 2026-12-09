@@ -1,0 +1,33 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Ink" Color="#E8F2F3" />
+  <SolidColorBrush x:Key="Muted" Color="#AEC3CA" />
+  <SolidColorBrush x:Key="Canvas" Color="#101D24" />
+  <SolidColorBrush x:Key="Surface" Color="#192B34" />
+  <SolidColorBrush x:Key="AlternatingSurface" Color="#1E323B" />
+  <SolidColorBrush x:Key="Line" Color="#2F4955" />
+  <SolidColorBrush x:Key="InputLine" Color="#5A7884" />
+  <SolidColorBrush x:Key="Sidebar" Color="#0B171E" />
+  <SolidColorBrush x:Key="SidebarInk" Color="#E3F1F3" />
+  <SolidColorBrush x:Key="SidebarMuted" Color="#ABC1C9" />
+  <SolidColorBrush x:Key="SidebarLine" Color="#2E4A56" />
+  <SolidColorBrush x:Key="Brand" Color="#88D4CB" />
+  <SolidColorBrush x:Key="BrandInk" Color="#102E34" />
+  <SolidColorBrush x:Key="Teal" Color="#98DDD8" />
+  <SolidColorBrush x:Key="Focus" Color="#71CCC2" />
+  <SolidColorBrush x:Key="SelectedTint" Color="#2A4A53" />
+  <SolidColorBrush x:Key="TrackTint" Color="#253D48" />
+  <SolidColorBrush x:Key="Red" Color="#F4A18F" />
+  <SolidColorBrush x:Key="OverdueTint" Color="#412B2C" />
+  <SolidColorBrush x:Key="UrgentAccent" Color="#F3BA7D" />
+  <SolidColorBrush x:Key="UrgentTint" Color="#433322" />
+  <SolidColorBrush x:Key="SoonAccent" Color="#E2CF8C" />
+  <SolidColorBrush x:Key="SoonTint" Color="#3F3825" />
+  <SolidColorBrush x:Key="CompletedAccent" Color="#9BDABD" />
+  <SolidColorBrush x:Key="CompletedTint" Color="#233F38" />
+  <SolidColorBrush x:Key="DefaultTint" Color="#243B44" />
+  <SolidColorBrush x:Key="ActiveChart" Color="#8CC9DB" />
+  <SolidColorBrush x:Key="UrgentChart" Color="#E4A66B" />
+  <SolidColorBrush x:Key="UpcomingChart" Color="#CCBA77" />
+  <SolidColorBrush x:Key="CancelledChart" Color="#A8B5BE" />
+</ResourceDictionary>

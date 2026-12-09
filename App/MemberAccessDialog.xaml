@@ -1,0 +1,48 @@
+<Window x:Class="DangUy.MemberAccessDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quản lý người dùng" Width="650" MinWidth="540" Height="590" MinHeight="500"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource AppWindow}">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="Quản lý người dùng" Style="{StaticResource SectionTitle}" FontSize="23" Margin="0,0,0,12" />
+    <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12" Padding="12">
+      <StackPanel>
+        <Grid x:Name="NewUserFields">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Label Content="Họ tên" Target="{Binding ElementName=MemberName}" Style="{StaticResource FieldLabel}" />
+          <TextBox Grid.Row="1" x:Name="MemberName" MaxLength="100" />
+          <Label Grid.Column="2" Content="Tên đăng nhập" Target="{Binding ElementName=MemberUsername}" Style="{StaticResource FieldLabel}" />
+          <TextBox Grid.Row="1" Grid.Column="2" x:Name="MemberUsername" MaxLength="48" />
+          <Label Grid.Row="2" Content="Mật khẩu (ít nhất 12 ký tự)" Target="{Binding ElementName=MemberPassword}" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+          <PasswordBox Grid.Row="3" x:Name="MemberPassword" MaxLength="128" />
+          <Button Grid.Row="3" Grid.Column="2" x:Name="AddUserButton" Content="Thêm người dùng" Click="AddUser" HorizontalAlignment="Left" />
+        </Grid>
+        <Label Content="Địa chỉ kết nối dành cho người dùng" Target="{Binding ElementName=ServerAddress}" Style="{StaticResource FieldLabel}" Margin="0,10,0,0" />
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Sao chép địa chỉ" Click="CopyAddress" Margin="8,0,0,0" />
+          <TextBox x:Name="ServerAddress" IsReadOnly="True" />
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <DataGrid x:Name="MemberList" Grid.Row="2" AutoGenerateColumns="False" HeadersVisibility="Column" IsReadOnly="True"
+              SelectionMode="Single" SelectionChanged="MemberSelectionChanged" AutomationProperties.Name="Danh sách thành viên">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Tên thành viên" Binding="{Binding Name}" Width="*" />
+        <DataGridTextColumn Header="Tên đăng nhập" Binding="{Binding Username}" Width="170" />
+        <DataGridTextColumn Header="Vai trò" Binding="{Binding RoleLabel}" Width="130" />
+      </DataGrid.Columns>
+    </DataGrid>
+    <StackPanel Grid.Row="3" Margin="0,10,0,0">
+      <TextBlock x:Name="MemberStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
+      <DockPanel>
+        <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="Đóng" IsCancel="True" Margin="8,0,0,0" />
+        <Button x:Name="PromoteButton" DockPanel.Dock="Right" Content="Cấp quyền Admin" Click="Promote" Style="{StaticResource Primary}" IsEnabled="False" />
+        <TextBlock />
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</Window>

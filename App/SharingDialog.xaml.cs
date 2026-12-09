@@ -11,7 +11,7 @@ public partial class SharingDialog : Window
     private readonly SharingSession session;
     private bool applying;
 
-    internal SharingDialog(SharingSession session)
+    internal SharingDialog(SharingSession session, bool preferSignIn = false)
     {
         this.session = session;
         InitializeComponent();
@@ -20,8 +20,11 @@ public partial class SharingDialog : Window
         AddressBox.SelectedItem = addresses.FirstOrDefault(item => item.Address.ToString() == session.Host?.Invite.Address)
             ?? addresses.FirstOrDefault();
         PortBox.Text = (session.Host?.Invite.Port ?? ShareInvite.DefaultPort).ToString(CultureInfo.InvariantCulture);
-        InviteBox.Password = session.Client?.Encode() ?? "";
-        ModeBox.SelectedIndex = session.Client?.IsCloud == true ? 3 : session.Client is not null ? 2 : session.Host is not null ? 1 : 0;
+        if (session.Client?.IsCloud == true && session.Username is null) InviteBox.Password = session.Client.Encode();
+        ServerBox.Text = session.LastServer?.Encode() ?? "";
+        UsernameBox.Text = session.Username ?? "";
+        ModeBox.SelectedIndex = preferSignIn ? (session.LastServer?.IsCloud == false ? 2 : 3) :
+            session.Client?.IsCloud == true ? 3 : session.Client is not null ? 2 : session.Host is not null ? 1 : 0;
     }
 
     private void ModeChanged(object sender, SelectionChangedEventArgs e)
@@ -33,18 +36,32 @@ public partial class SharingDialog : Window
         ModeHelp.Text = mode switch
         {
             1 => "Máy này giữ dữ liệu và cần mở ứng dụng khi máy khác sử dụng. Với hai nơi khác nhau, hãy chọn địa chỉ VPN của máy này.",
-            2 => "Kết nối hai máy vào cùng mạng riêng (VPN), rồi nhập mã do máy chủ cung cấp.",
-            3 => "Dán mã Cloudflare được cấp cho bộ dữ liệu dùng chung. Hai máy chỉ cần kết nối Internet.",
+            2 => "Kết nối vào cùng mạng riêng (VPN), sau đó nhập địa chỉ kết nối và tài khoản do Admin cấp.",
+            3 => "Đăng nhập bằng địa chỉ kết nối và tài khoản do Admin cấp.",
             _ => "Mở bộ dữ liệu lưu trên máy này."
         };
+        UpdateAccountPanel();
         ErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    private void BootstrapChanged(object sender, RoutedEventArgs e) => UpdateAccountPanel();
+
+    private void UpdateAccountPanel()
+    {
+        if (BootstrapPanel is null || ApplyButton is null) return;
+        var mode = ModeBox.SelectedIndex;
+        var bootstrap = mode == 3 && BootstrapBox.IsChecked == true;
+        BootstrapBox.Visibility = mode == 3 ? Visibility.Visible : Visibility.Collapsed;
+        BootstrapPanel.Visibility = bootstrap ? Visibility.Visible : Visibility.Collapsed;
+        AccountPanel.Visibility = bootstrap ? Visibility.Collapsed : Visibility.Visible;
+        ApplyButton.Content = mode is 2 or 3 && !bootstrap ? "Đăng nhập" : "Áp dụng";
     }
 
     private async void Apply(object sender, RoutedEventArgs e)
     {
         var mode = ModeBox.SelectedIndex;
         applying = true;
-        ApplyButton.IsEnabled = CancelButton.IsEnabled = ModeBox.IsEnabled = false;
+        ApplyButton.IsEnabled = CancelButton.IsEnabled = ModeBox.IsEnabled = ClientPanel.IsEnabled = false;
         ErrorText.Visibility = Visibility.Collapsed;
         try
         {
@@ -56,13 +73,19 @@ public partial class SharingDialog : Window
                     throw new InvalidOperationException("Nhập số cổng từ 1024 đến 65535.");
                 await session.HostAsync(address.Address, port);
             }
-            else if (mode is 2 or 3)
+            else if (mode == 3 && BootstrapBox.IsChecked == true)
             {
                 var invite = ShareInvite.Parse(InviteBox.Password);
-                if (invite.IsCloud != (mode == 3))
-                    throw new InvalidOperationException(invite.IsCloud ? "Hãy chọn Kết nối qua Cloudflare cho mã này." :
-                        "Hãy chọn Kết nối đến máy chủ cho mã này.");
+                if (!invite.IsCloud) throw new InvalidOperationException("Hãy nhập mã Admin Cloudflare để thiết lập.");
                 await session.JoinAsync(invite);
+            }
+            else if (mode is 2 or 3)
+            {
+                var endpoint = ShareEndpoint.Parse(ServerBox.Text);
+                if (endpoint.IsCloud != (mode == 3)) throw new InvalidOperationException(endpoint.IsCloud ?
+                    "Hãy chọn Kết nối qua Cloudflare cho địa chỉ này." : "Hãy chọn Kết nối đến máy chủ cho địa chỉ này.");
+                await session.SignInAsync(endpoint, UsernameBox.Text, PasswordField.Password);
+                PasswordField.Clear();
             }
             else await session.UseLocalAsync();
             applying = false;
@@ -76,7 +99,7 @@ public partial class SharingDialog : Window
         finally
         {
             applying = false;
-            ApplyButton.IsEnabled = CancelButton.IsEnabled = ModeBox.IsEnabled = true;
+            ApplyButton.IsEnabled = CancelButton.IsEnabled = ModeBox.IsEnabled = ClientPanel.IsEnabled = true;
         }
     }
 

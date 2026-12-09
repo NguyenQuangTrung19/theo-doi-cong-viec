@@ -17,7 +17,7 @@ public partial class DateFilterDialog : Window
     internal DateFilterDialog(bool petitions, DateFilter? current)
     {
         InitializeComponent();
-        var fields = petitions ? new[] { DateField.Received, DateField.Due } : new[] { DateField.Due, DateField.Issued, DateField.Completed };
+        var fields = petitions ? new[] { DateField.Received, DateField.Due, DateField.Completed } : new[] { DateField.Due, DateField.Issued, DateField.Completed };
         var choices = fields.Select(field => new FieldChoice(field, DateFilter.FieldLabel(field, petitions))).ToArray();
         FieldBox.ItemsSource = choices;
         FieldBox.SelectedItem = choices.FirstOrDefault(choice => choice.Field == current?.Field) ?? choices[0];

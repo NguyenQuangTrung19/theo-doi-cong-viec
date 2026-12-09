@@ -15,6 +15,7 @@ public partial class MainWindow
     private int importsInProgress;
     private ShareSnapshot? shownRemoteSnapshot;
     private string? shownHostSnapshot;
+    private bool IsAdmin => sharing?.IsAdmin != false;
 
     private void InitializeSharing()
     {
@@ -22,7 +23,7 @@ public partial class MainWindow
         if (sharing is null) return;
         UpdateSharingStatus();
         sharedTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        sharedTimer.Tick += ReloadSharedData;
+        sharedTimer.Tick += async (_, _) => await RefreshSharedAsync();
         Closed += (_, _) => sharedTimer.Stop();
         Loaded += async (_, _) =>
         {
@@ -31,7 +32,11 @@ public partial class MainWindow
         };
     }
 
-    private void ConfigureSharing(object sender, RoutedEventArgs e)
+    private void ConfigureSharing(object sender, RoutedEventArgs e) => OpenSharingSettings(preferSignIn: false);
+
+    private void SignIn(object sender, RoutedEventArgs e) => OpenSharingSettings(preferSignIn: true);
+
+    private void OpenSharingSettings(bool preferSignIn)
     {
         if (sharing is null) return;
         if (importsInProgress > 0 || seedingCloud)
@@ -39,8 +44,28 @@ public partial class MainWindow
             MessageBox.Show(this, "Hãy chờ nhập Excel xong rồi đổi kết nối.", "Dùng chung dữ liệu");
             return;
         }
-        var dialog = new SharingDialog(sharing) { Owner = this };
+        var dialog = new SharingDialog(sharing, preferSignIn) { Owner = this };
         if (dialog.ShowDialog() != true) return;
+        ApplySharingConnection();
+    }
+
+    private async void SignOut(object sender, RoutedEventArgs e)
+    {
+        if (sharing?.Remote is null || importsInProgress > 0 || seedingCloud) return;
+        SignOutButton.IsEnabled = false;
+        try
+        {
+            await sharing.UseLocalAsync();
+            ApplySharingConnection();
+            FooterText.Text = "Đã đăng xuất khỏi dữ liệu dùng chung.";
+        }
+        catch (Exception error) { ReportFailure("Đăng xuất", error); }
+        finally { SignOutButton.IsEnabled = true; }
+    }
+
+    private void ApplySharingConnection()
+    {
+        if (sharing is null) return;
         store = sharing.Store;
         shownHostSnapshot = null;
         shownRemoteSnapshot = sharing.Remote?.Snapshot;
@@ -51,7 +76,7 @@ public partial class MainWindow
 
     private async void SeedCloudData(object sender, RoutedEventArgs e)
     {
-        if (sharing?.Remote is not CloudWorkStore { CanSeed: true } cloud || seedingCloud || importsInProgress > 0) return;
+        if (sharing?.Remote is not CloudWorkStore { Role: ShareRole.Admin, CanSeed: true } cloud || seedingCloud || importsInProgress > 0) return;
         var local = localStore.ReadSharedSnapshot();
         if (MessageBox.Show(this, $"Chuyển {local.Work.Length} nhiệm vụ và {local.Petitions.Length} hồ sơ trên máy này vào bộ dữ liệu Cloudflare đang trống?",
             "Chuyển dữ liệu dùng chung", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -72,31 +97,27 @@ public partial class MainWindow
         }
     }
 
-    private void CopySharedInvite(object sender, RoutedEventArgs e)
+    private void ManageMembers(object sender, RoutedEventArgs e)
     {
-        if (sharing is not { Hosting: true, Host: { } host }) return;
-        try
-        {
-            Clipboard.SetText(host.Invite.Encode());
-            FooterText.Text = "Đã sao chép mã kết nối. Chỉ gửi cho người được phép sử dụng dữ liệu.";
-        }
-        catch (Exception error) { ReportFailure("Sao chép mã kết nối", error); }
+        if (sharing?.CanManageMembers != true) return;
+        new MemberAccessDialog(sharing) { Owner = this }.ShowDialog();
     }
 
-    private async void ReloadSharedData(object? sender, EventArgs e) => await RefreshSharedAsync();
+    private async void ReloadSharedData(object sender, RoutedEventArgs e) => await RefreshSharedAsync(manual: true);
 
-    private async Task RefreshSharedAsync()
+    private async Task RefreshSharedAsync(bool manual = false)
     {
-        if (refreshingShared || sharing is null || sharing.Remote is null && !sharing.Hosting) return;
+        if (refreshingShared || seedingCloud || sharing is null || sharing.Remote is null && !sharing.Hosting) return;
         refreshingShared = true;
-        RefreshSharedButton.IsEnabled = false;
+        UpdateRefreshButtons();
         var remote = sharing.Remote;
         try
         {
             if (remote is not null)
             {
                 await remote.RefreshAsync();
-                if (ReferenceEquals(sharing.Remote, remote) && !ReferenceEquals(shownRemoteSnapshot, remote.Snapshot))
+                if (!ReferenceEquals(sharing.Remote, remote)) return;
+                if (!ReferenceEquals(shownRemoteSnapshot, remote.Snapshot))
                 {
                     shownRemoteSnapshot = remote.Snapshot;
                     RefreshSharedLists();
@@ -105,23 +126,39 @@ public partial class MainWindow
             else
             {
                 var state = await Task.Run(() => JsonSerializer.Serialize(localStore.ReadSharedSnapshot(), WorkStore.ModelJson));
-                if (sharing.Hosting && state != shownHostSnapshot)
+                if (!sharing.Hosting) return;
+                if (state != shownHostSnapshot)
                 {
                     shownHostSnapshot = state;
                     RefreshSharedLists();
                 }
             }
+            if (manual) ShowSharedRefreshMessage("Đã làm mới dữ liệu.");
         }
         catch (Exception error)
         {
-            if (remote is null && sharing.Hosting) FooterText.Text = $"Chưa tải được dữ liệu. {error.Message}";
+            if (remote is null ? !sharing.Hosting : !ReferenceEquals(sharing.Remote, remote)) return;
+            var message = remote?.ConnectionError ?? $"Chưa tải được dữ liệu. {error.Message}";
+            if (manual) ShowSharedRefreshMessage(message);
+            else if (remote is null) FooterText.Text = message;
         }
         finally
         {
             refreshingShared = false;
-            RefreshSharedButton.IsEnabled = true;
             UpdateSharingStatus();
         }
+    }
+
+    private void ShowSharedRefreshMessage(string message)
+    {
+        if (PetitionsPage.IsVisible) PetitionFooter.Text = message;
+        else FooterText.Text = message;
+    }
+
+    private void UpdateRefreshButtons()
+    {
+        RefreshHeaderButton.Visibility = RefreshSharedButton.Visibility = VisibleIf(sharing?.Remote is not null || sharing?.Hosting == true);
+        RefreshHeaderButton.IsEnabled = RefreshSharedButton.IsEnabled = !refreshingShared && !seedingCloud;
     }
 
     private void RefreshSharedLists()
@@ -139,20 +176,34 @@ public partial class MainWindow
         var hasData = remote?.HasSnapshot != false;
         DashboardNav.IsEnabled = TasksNav.IsEnabled = PetitionsNav.IsEnabled = ReminderNav.IsEnabled = ExcelCard.IsEnabled = hasData && !seedingCloud;
         SharingSettingsButton.IsEnabled = !seedingCloud;
-        BackupCard.Visibility = VisibleIf(remote is null || cloud is not null);
+        BackupCard.Visibility = VisibleIf(IsAdmin && (remote is null || cloud is not null));
         BackupButton.IsEnabled = hasData && !seedingCloud;
         RestoreBackupButton.Visibility = VisibleIf(cloud is null);
         BackupHelp.Text = cloud is null ? "Lưu một bản sao để chuyển máy hoặc khôi phục dữ liệu đã lưu." : "Tải bản sao dữ liệu chung đang lưu trên Cloudflare.";
-        SeedCloudButton.Visibility = VisibleIf(cloud?.CanSeed == true);
+        SeedCloudButton.Visibility = VisibleIf(IsAdmin && cloud?.CanSeed == true);
         SeedCloudButton.IsEnabled = online && !seedingCloud;
-        CopyInviteButton.Visibility = VisibleIf(sharing?.Hosting == true);
-        RefreshSharedButton.Visibility = VisibleIf(remote is not null || sharing?.Hosting == true);
+        ManageMembersButton.Visibility = VisibleIf(sharing?.CanManageMembers == true);
+        ManageMembersButton.IsEnabled = (online || sharing?.Hosting == true) && !seedingCloud;
+        SignInNavButton.Visibility = VisibleIf(remote is null && sharing?.Hosting != true);
+        SignOutButton.Visibility = VisibleIf(remote is not null);
+        SharingRoleText.Visibility = VisibleIf(remote is not null || sharing?.Hosting == true);
+        var roleLabel = remote is null ? "Vai trò: Admin" : remote.Role switch
+        {
+            ShareRole.Admin => "Vai trò: Admin",
+            ShareRole.Specialist => "Vai trò: Chuyên viên",
+            _ => hasData ? SharedAccess.UpdateRequired : "Chưa xác nhận vai trò."
+        };
+        SharingRoleText.Text = remote is not null && sharing?.Username is { } username ? $"{username} · {roleLabel}" : roleLabel;
+        if (remote is { Role: ShareRole.Admin, SupportsAccounts: false })
+            SharingRoleText.Text += " · Cập nhật máy chủ để thêm tài khoản.";
+        UpdateWriteActions();
+        UpdateRefreshButtons();
         if (cloud is not null)
         {
             SourceStatus.Text = online ? "Dữ liệu qua Cloudflare" : "Cloudflare chưa kết nối";
             SharingStatus.Text = seedingCloud ? "Đang chuyển dữ liệu lên Cloudflare…" :
                 online ? (cloud.CanSeed ? "Đã kết nối Cloudflare. Bộ dữ liệu đang trống. Có thể chuyển dữ liệu từ máy đang giữ bản gốc." :
-                    "Đã kết nối Cloudflare. Các máy đang kết nối cùng mã tự tải thay đổi.") :
+                    "Đã kết nối Cloudflare. Thay đổi được tự động cập nhật.") :
                 (cloud.ConnectionError ?? "Đang tải dữ liệu từ Cloudflare…") +
                     (hasData ? " Đang hiển thị dữ liệu từ lần tải gần nhất." : "");
         }
@@ -160,7 +211,7 @@ public partial class MainWindow
         {
             SourceStatus.Text = online ? "Dữ liệu dùng chung" : "Máy chủ chưa kết nối";
             SharingStatus.Text = online
-                ? $"Đã kết nối máy chủ {sharing!.Client!.Address}. Thay đổi tự cập nhật trên hai máy."
+                ? $"Đã kết nối máy chủ {sharing!.Client!.Address}. Thay đổi được tự động cập nhật."
                 : (remote.ConnectionError ?? "Đang tải dữ liệu từ máy chủ…") +
                     (hasData ? " Đang hiển thị dữ liệu từ lần tải gần nhất." : "");
         }
@@ -168,12 +219,23 @@ public partial class MainWindow
         {
             SourceStatus.Text = sharing.Hosting ? "Máy chủ dữ liệu" : "Máy chủ chưa mở";
             SharingStatus.Text = sharing.HostError ??
-                $"Đang chia sẻ dữ liệu tại {host.Invite.Address}:{host.Invite.Port}. Sao chép mã để kết nối máy thứ hai.";
+                $"Đang chia sẻ dữ liệu tại {host.Invite.Address}:{host.Invite.Port}. Vào Quản lý người dùng để thêm tài khoản.";
         }
         else
         {
             SourceStatus.Text = "Dữ liệu lưu trên máy";
             SharingStatus.Text = "Kết nối với một máy Windows khác qua cùng mạng riêng (VPN).";
         }
+    }
+
+    private void UpdateWriteActions()
+    {
+        NewButton.Visibility = VisibleIf(IsAdmin && (DashboardPage.Visibility == Visibility.Visible || TasksPage.Visibility == Visibility.Visible ||
+            PetitionsPage.Visibility == Visibility.Visible));
+        WorkDeleteButton.Visibility = PetitionDeleteButton.Visibility = ImportButton.Visibility = PetitionImportButton.Visibility = VisibleIf(IsAdmin);
+        UndoWorkDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedWork());
+        UndoPetitionDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedPetitions());
+        ExcelHelp.Text = IsAdmin ? "Nhập từ mẫu hai sheet công việc. Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ." :
+            "Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ.";
     }
 }

@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace DangUy;
 
@@ -50,7 +49,7 @@ public partial class MainWindow
 
     private void ShowDateFilter(Button button, TextBlock summary, string? label)
     {
-        button.Background = (Brush)FindResource(label is null ? "Surface" : "SelectedTint");
+        button.SetResourceReference(Control.BackgroundProperty, label is null ? "Surface" : "SelectedTint");
         button.ToolTip = label;
         summary.Text = label ?? "";
         summary.Visibility = VisibleIf(label is not null);

@@ -138,6 +138,27 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
         if (!CanSave(connection, transaction, "work_items", item.Id, item, previous)) return;
+        WriteWork(connection, transaction, item, previous);
+        transaction.Commit();
+    }
+
+    internal void ReplayProgress(IReadOnlyList<(WorkProgress Progress, DateTimeOffset Moment)> updates)
+    {
+        using var connection = Open(path);
+        using var transaction = connection.BeginTransaction();
+        foreach (var (progress, moment) in updates)
+        {
+            if (ReadPayload<WorkItem>(connection, transaction, "work_items", progress.Id) is not { } payload) continue;
+            var previous = JsonSerializer.Deserialize<WorkItem>(payload, ModelJson)!;
+            var item = progress.Apply(previous);
+            if (item != previous && progress.HasValidCompletion(previous)) WriteWork(connection, transaction, item, previous, moment);
+        }
+        transaction.Commit();
+    }
+
+    private static void WriteWork(SqliteConnection connection, SqliteTransaction transaction, WorkItem item, WorkItem? previous,
+        DateTimeOffset? moment = null)
+    {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -149,10 +170,9 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         var action = previous is null ? "Tạo nhiệm vụ" : item.Completed != previous.Completed && item.Completed.HasValue
             ? $"Ghi nhận ngày hoàn thành {WorkItem.Format(item.Completed)}"
             : item.Due != previous.Due ? $"Đổi thời hạn thành {item.DueLabel}"
-            : item.State != previous.State ? $"Đổi trạng thái thành {item.DeadlineLabel(WorkItem.Today).ToLowerInvariant()}"
-            : item.Origin != previous.Origin ? $"Đổi nguồn nhiệm vụ thành {item.OriginLabel}" : "Cập nhật thông tin nhiệm vụ";
-        AddHistory(connection, transaction, item.Id, action);
-        transaction.Commit();
+            : item.StateChoice != previous.StateChoice ? $"Đổi trạng thái thành {item.ProgressLabel(WorkItem.Today)}"
+            : item.OriginLabel != previous.OriginLabel ? $"Đổi nguồn nhiệm vụ thành {item.OriginLabel}" : "Cập nhật thông tin nhiệm vụ";
+        AddHistory(connection, transaction, item.Id, action, moment);
     }
 
     private static bool CanSave<T>(SqliteConnection connection, SqliteTransaction transaction,
@@ -361,13 +381,13 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(item, ModelJson));
     }
 
-    private static void AddHistory(SqliteConnection connection, SqliteTransaction transaction, string id, string action)
+    private static void AddHistory(SqliteConnection connection, SqliteTransaction transaction, string id, string action, DateTimeOffset? moment = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO changes (item_id, moment, action) VALUES ($id, $moment, $action)";
         command.Parameters.AddWithValue("$id", id);
-        command.Parameters.AddWithValue("$moment", DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$moment", (moment ?? DateTimeOffset.UtcNow).ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$action", action);
         command.ExecuteNonQuery();
     }

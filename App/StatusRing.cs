@@ -8,7 +8,15 @@ namespace DangUy;
 
 public sealed class StatusRing : FrameworkElement
 {
-    private static readonly Pen Track = CreatePen(new SolidColorBrush(Color.FromRgb(228, 240, 242)), 17);
+    private const double Thickness = 17;
+    public static readonly DependencyProperty TrackBrushProperty = DependencyProperty.Register(nameof(TrackBrush), typeof(Brush), typeof(StatusRing),
+        new FrameworkPropertyMetadata(Brushes.Transparent, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public Brush TrackBrush
+    {
+        get => (Brush)GetValue(TrackBrushProperty);
+        set => SetValue(TrackBrushProperty, value);
+    }
     private IReadOnlyList<(int Count, Brush Fill)> segments = Array.Empty<(int, Brush)>();
 
     internal IReadOnlyList<(int Count, Brush Fill)> Segments
@@ -22,13 +30,13 @@ public sealed class StatusRing : FrameworkElement
         base.OnRender(drawing);
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         var radius = Math.Max(0, Math.Min(center.X, center.Y) - 11);
-        drawing.DrawEllipse(null, Track, center, radius, radius);
+        drawing.DrawEllipse(null, CreatePen(TrackBrush, Thickness), center, radius, radius);
         var visible = segments.Where(segment => segment.Count > 0).ToArray();
         var total = visible.Sum(segment => segment.Count);
         if (total == 0) return;
         if (visible.Length == 1)
         {
-            drawing.DrawEllipse(null, CreatePen(visible[0].Fill, Track.Thickness), center, radius, radius);
+            drawing.DrawEllipse(null, CreatePen(visible[0].Fill, Thickness), center, radius, radius);
             return;
         }
 
@@ -45,7 +53,7 @@ public sealed class StatusRing : FrameworkElement
                     sweep - gap > 180, SweepDirection.Clockwise, true, false);
             }
             arc.Freeze();
-            drawing.DrawGeometry(null, CreatePen(fill, Track.Thickness), arc);
+            drawing.DrawGeometry(null, CreatePen(fill, Thickness), arc);
             angle += sweep;
         }
     }

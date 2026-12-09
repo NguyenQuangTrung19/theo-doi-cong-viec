@@ -27,9 +27,9 @@ internal static partial class Verification
 
         var source = new WorkStore(Path.Combine(output, $"cloud-seed-{Guid.NewGuid():N}.db"));
         source.Initialize();
-        var task = new WorkItem { Title = "Nhiệm vụ Cloudflare đã mã hóa" };
+        var task = new WorkItem { Title = "Nhiệm vụ Cloudflare đã mã hóa", CustomScope = "Phối hợp", CustomOrigin = "Tổ công tác", CustomStatus = "Chờ ý kiến" };
         // Force the encrypted database across several D1 rows.
-        var caseFile = new Petition { Content = "Hồ sơ thử", Steps = [new() { Note = new string('x', 1_100_000) }] };
+        var caseFile = new Petition { Content = "Hồ sơ thử", Steps = [new() { Note = new string('x', 1_100_000), CompletedOn = WorkItem.Today }] };
         source.Save(task, null);
         source.SavePetition(caseFile);
         var deviceA = Guid.NewGuid();
@@ -40,11 +40,13 @@ internal static partial class Verification
         using (var first = Connect(deviceA))
         {
             await first.RefreshAsync();
-            Require(first.CanSeed, "an empty Cloudflare database can receive existing records");
+            Require(first.CanSeed && first.SupportsAccounts, "an empty Cloudflare database can receive existing records and advertise account support");
             await first.SeedAsync(source);
+            new SelectionCatalog(first).Apply(SelectionList.WorkStatus, [], ["Chờ ý kiến"]);
             await deviceB.RefreshAsync();
-            Require(deviceB.Load().Single() == task && deviceB.LoadPetitions().Single().Steps.Single().Note.Length == 1_100_000 &&
-                deviceB.History(task.Id).Count == 1, "migration preserves tasks, long petition data, and history");
+            Require(deviceB.Load().Single() == task && deviceB.LoadPetitions().Single().Steps.SequenceEqual(caseFile.Steps) &&
+                deviceB.History(task.Id).Count == 1 && new SelectionCatalog(deviceB).Options(SelectionList.WorkStatus, []).Contains("Chờ ý kiến"),
+                "migration preserves tasks with custom fields, long petition data, history, and shared options");
         }
 
         // There is no running instance for device A now.
@@ -65,7 +67,7 @@ internal static partial class Verification
 
         using (var invalid = Connect(Guid.NewGuid(), invite with { DataKey = new string('d', 64) }))
             await ExpectSharingFailure(invalid.RefreshAsync, "Chưa đọc được dữ liệu");
-        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = endpoint };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", invite.Key);
         using var download = await http.GetAsync(endpoint);
         var opaque = Convert.FromBase64String(await download.Content.ReadAsStringAsync());
@@ -82,5 +84,56 @@ internal static partial class Verification
         restored.Restore(backup);
         Require(restored.Load().Count == 3 && restored.LoadPetitions().Single().Id == caseFile.Id &&
             restored.History(task.Id).Any(line => line.Contains("Cập nhật")), "the cloud backup restores into the normal app");
+
+        const string username = "chuyen-vien";
+        var member = await SharedAccounts.CreateAsync(invite, "Chuyên viên Cloudflare", username, TestAccountPassword);
+        await deviceB.AddMemberAsync(member);
+        Require((await deviceB.ListMembersAsync()).Single(entry => entry.Id == member.Id) is { Role: ShareRole.Specialist, Username: username },
+            "admin creates an individual Cloudflare specialist account");
+        var duplicate = await SharedAccounts.CreateAsync(invite, "Tên trùng", username, "Mat-khau-thu-nghiem-khac!");
+        await ExpectSharingFailure(() => deviceB.AddMemberAsync(duplicate), SharedAccounts.DuplicateUsername);
+        var serverAddress = ShareEndpoint.Parse(ShareEndpoint.From(invite).Encode());
+        await ExpectSharingFailure(() => SharedAccounts.SignInAsync(serverAddress, username, "Mat-khau-khong-dung!", http), SharedAccounts.InvalidLogin);
+        var specialistInvite = await SharedAccounts.SignInAsync(serverAddress, username, TestAccountPassword, http);
+        Require(specialistInvite.DataKey == invite.DataKey!.ToUpperInvariant() && member.EncryptedDataKey != invite.DataKey,
+            "the shared data key is unwrapped on the signed-in computer");
+        using var specialist = Connect(Guid.NewGuid(), specialistInvite);
+        await specialist.RefreshAsync();
+        Require(specialist.Role == ShareRole.Specialist, "Cloudflare authenticates the member as a specialist");
+        await ExpectSharingFailure(() => specialist.ListMembersAsync(), SharedAccess.Denied);
+        await ExpectSharingFailure(() => specialist.PromoteMemberAsync(member.Id), SharedAccess.Denied);
+        await ExpectSharingFailure(() => Task.Run(() => specialist.SavePetition(caseFile, caseFile)), SharedAccess.Denied);
+        var original = specialist.Load().Single(item => item.Id == task.Id);
+        await ExpectSharingFailure(() => Task.Run(() => specialist.Save(original with { Owners = "Đổi người phụ trách" }, original)), SharedAccess.Denied);
+        using (var wholeDatabaseWrite = new HttpRequestMessage(HttpMethod.Put, endpoint) { Content = new StringContent("fixture") })
+        {
+            wholeDatabaseWrite.Headers.Authorization = new AuthenticationHeaderValue("Bearer", specialistInvite.Key);
+            wholeDatabaseWrite.Headers.Add("X-DangUy-Roles", "1");
+            using var denied = await http.SendAsync(wholeDatabaseWrite);
+            Require(denied.StatusCode == HttpStatusCode.Forbidden, "the Worker rejects a specialist replacing the encrypted database");
+        }
+
+        var progress = original with { Completed = WorkItem.Today, DueNote = "Ghi chú hạn", Result = "Có kết quả", Description = "Nội dung ghi chú" };
+        specialist.Save(progress, original);
+        await deviceB.RefreshAsync();
+        Require(deviceB.Load().Single(item => item.Id == task.Id) == progress && deviceB.History(task.Id).Count == 3,
+            "the existing Cloudflare replica receives all four fields and history while retaining other values");
+        using (var fresh = Connect(Guid.NewGuid()))
+        {
+            await fresh.RefreshAsync();
+            Require(fresh.Load().Single(item => item.Id == task.Id) == progress, "new clients replay pending specialist updates");
+        }
+        await ExpectSharingFailure(() => Task.Run(() => specialist.Save(original with { Result = "Bản cũ" }, original)), "đã được thay đổi");
+        var adminEdited = progress with { Title = "Admin đã sửa tên" };
+        deviceB.Save(adminEdited, progress);
+        await specialist.RefreshAsync();
+        Require(specialist.Load().Single(item => item.Id == task.Id) == adminEdited && specialist.History(task.Id).Count == 4,
+            "an admin snapshot includes specialist progress and its history after compaction");
+
+        await deviceB.PromoteMemberAsync(member.Id);
+        await specialist.RefreshAsync();
+        Require(specialist.Role == ShareRole.Admin && (await specialist.ListMembersAsync()).Single(entry => entry.Id == member.Id).Role == ShareRole.Admin,
+            "a promoted Cloudflare member receives admin permissions on an unchanged database version with the same account");
+        specialist.Save(adminEdited with { Owners = "Admin mới" }, adminEdited);
     }
 }

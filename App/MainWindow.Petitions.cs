@@ -21,6 +21,12 @@ public partial class MainWindow
         new(PetitionFilter.Overdue, "Quá hạn")
     };
 
+    private static readonly Choice<PetitionFilter>[] PetitionStatusFilters =
+    [
+        .. PetitionFilters,
+        new(PetitionFilter.CompletedOnTime, "Hoàn thành đúng hạn"), new(PetitionFilter.CompletedLate, "Hoàn thành trễ")
+    ];
+
     private sealed record PetitionMetric(PetitionFilter Filter, string Label, int Count, Brush Accent)
     {
         public string Tooltip => Filter == PetitionFilter.Soon
@@ -28,24 +34,34 @@ public partial class MainWindow
             : $"Mở danh sách {Label.ToLowerInvariant()} ({Count})";
     }
 
-    private sealed record PetitionLine(Petition Item, bool Completed, DateOnly? Deadline, PetitionFilter Filter) : ICheckableRow
+    private sealed record PetitionLine(Petition Item, bool Completed, DateOnly? Deadline, PetitionFilter Filter, int? CompletionDelay) : ICheckableRow
     {
         public string Id => Item.Id;
         public RowCheck Check { get; } = new();
         public string Due => WorkItem.Format(Deadline);
+        public string Completion => WorkItem.Format(Item.CompletedOn);
         public string Received => Item.ReceivedText;
-        public string Status => PetitionFilters.First(choice => choice.Value == Filter).Label;
-        public Brush Accent => PetitionAccent(Filter);
+        public string Status => Completed ? PetitionStep.CompletionLabel(CompletionDelay) : PetitionFilters.First(choice => choice.Value == Filter).Label;
+        public Brush Accent => CompletionDelay > 0 ? OverdueColors.Accent : PetitionAccent(Filter);
         public int NumberSort => int.TryParse(Item.Number, out var number) ? number : int.MaxValue;
     }
 
     private IReadOnlyList<Petition> petitions = Array.Empty<Petition>();
     private PetitionLine[] petitionRows = Array.Empty<PetitionLine>();
+    private string? SelectedPetitionCategory => (PetitionCategoryFilter.SelectedItem as Choice<string?>)?.Value;
 
     private void LoadPetitions(string? message = null, string? selectedId = null)
     {
-        UndoPetitionDeleteButton.Visibility = VisibleIf(store.HasDeletedPetitions());
+        UndoPetitionDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedPetitions());
         petitions = store.LoadPetitions();
+        var wasUpdating = updating;
+        updating = true;
+        PopulateLabelFilter(PetitionCategoryFilter, "Tất cả phân loại", [], petitions.Select(item => item.Category));
+        var progress = FilterLabels(petitions.SelectMany(item => item.Steps).Select(step => step.Progress))
+            .Except(PetitionStatusFilters.Select(choice => choice.Label), SelectionCatalog.Equality)
+            .Select(label => new Choice<PetitionFilter>(PetitionFilter.CustomProgress, label));
+        PopulateStatusFilter(PetitionStatusBox, PetitionStatusFilters.Concat(progress).ToArray());
+        updating = wasUpdating;
         RefreshPetitions(selectedId);
         RefreshReminderAgenda();
         PetitionFooter.Text = message ?? (petitions.Count == 0
@@ -68,9 +84,14 @@ public partial class MainWindow
         foreach (var item in petitions)
         {
             var deadline = item.Deadline;
-            if (filter is not null && !filter.Matches(filter.Field == DateField.Received ? item.Received : deadline)) continue;
+            if (filter is not null && !filter.Matches(filter.Field switch
+            {
+                DateField.Received => item.Received,
+                DateField.Completed => item.CompletedOn,
+                _ => deadline
+            })) continue;
             var completed = item.IsCompleted;
-            yield return new PetitionLine(item, completed, deadline, PetitionStatus(completed, deadline));
+            yield return new PetitionLine(item, completed, deadline, PetitionStatus(completed, deadline), item.CompletionDelay());
         }
     }
 
@@ -101,10 +122,19 @@ public partial class MainWindow
 
     private IEnumerable<PetitionLine> FilteredPetitionRows()
     {
-        var filter = (PetitionStatusBox.SelectedItem as Choice<PetitionFilter>)?.Value ?? PetitionFilter.All;
+        var status = PetitionStatusBox.SelectedItem as Choice<PetitionFilter>;
+        var filter = status?.Value ?? PetitionFilter.All;
+        var category = SelectedPetitionCategory;
         var terms = WorkItem.SearchKey(PetitionSearch.Text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return SortPetitionRows(petitionRows.Where(row => Petition.Matches(filter, row.Completed, row.Deadline, today) &&
-            (terms.Length == 0 || PetitionSearchMatches(row.Item, terms))));
+        return SortPetitionRows(petitionRows.Where(row =>
+            (category is null || SelectionCatalog.Equality.Equals(row.Item.Category.Trim(), category)) &&
+            (terms.Length == 0 || PetitionSearchMatches(row.Item, terms)) && (filter switch
+            {
+                PetitionFilter.CompletedOnTime => row.CompletionDelay == 0,
+                PetitionFilter.CompletedLate => row.CompletionDelay > 0,
+                PetitionFilter.CustomProgress => row.Item.Steps.Any(step => SelectionCatalog.Equality.Equals(step.Progress.Trim(), status!.Label)),
+                _ => Petition.Matches(filter, row.Completed, row.Deadline, today)
+            })));
     }
 
     private static IOrderedEnumerable<PetitionLine> SortPetitionRows(IEnumerable<PetitionLine> source) =>
@@ -134,6 +164,7 @@ public partial class MainWindow
     {
         updating = true;
         PetitionSearch.Clear();
+        PetitionCategoryFilter.SelectedIndex = 0;
         PetitionStatusBox.SelectedItem = PetitionFilters.First(choice => choice.Value == filter);
         updating = false;
         PetitionsNav.IsChecked = true;
@@ -175,13 +206,13 @@ public partial class MainWindow
 
     private void EditPetition(Petition? item)
     {
+        if (item is null && !IsAdmin) return;
         var editor = new PetitionEditor(item, petitions, new SelectionCatalog(store),
-            item is null ? null : owner => DeletePetitions([item], owner),
-            saved => Task.Run(() => store.SavePetition(saved, item))) { Owner = this };
+            item is null || !IsAdmin ? null : owner => DeletePetitions([item], owner),
+            IsAdmin ? saved => Task.Run(() => store.SavePetition(saved, item)) : null, readOnly: !IsAdmin) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try
         {
-            if (item is null) ShowPetitions(PetitionFilter.All);
             LoadPetitions(item is null ? "Đã thêm hồ sơ." : "Đã lưu thay đổi.", saved.Id);
         }
         catch (Exception error) { ReportFailure("Cập nhật danh sách đơn thư", error); }
@@ -189,7 +220,7 @@ public partial class MainWindow
 
     private bool DeletePetitions(IReadOnlyList<Petition> selected, Window owner)
     {
-        if (selected.Count == 0) return false;
+        if (!IsAdmin || selected.Count == 0) return false;
         const string action = "Xóa hồ sơ đơn thư";
         const string consequence = "Các bước xử lý đi kèm cũng sẽ bị xóa.";
         var first = selected[0];
@@ -214,6 +245,7 @@ public partial class MainWindow
 
     private void UndoPetitionDeletion(object sender, RoutedEventArgs e)
     {
+        if (!IsAdmin) return;
         try
         {
             var restored = store.UndoPetitionDeletion();
@@ -225,6 +257,7 @@ public partial class MainWindow
 
     private async void ImportPetitions(object sender, RoutedEventArgs e)
     {
+        if (!IsAdmin) return;
         var dialog = new OpenFileDialog { Filter = "Bảng tính Excel (*.xlsx)|*.xlsx", Title = "Chọn bảng theo dõi giải quyết đơn thư" };
         if (PetitionWorkbook.FindDefault(AppContext.BaseDirectory) is { } workbook)
         {
@@ -240,7 +273,6 @@ public partial class MainWindow
             var incoming = await Task.Run(() => PetitionWorkbook.Read(dialog.FileName));
             var target = store;
             var count = await Task.Run(() => target.ImportPetitions(incoming));
-            if (count > 0) ShowPetitions(PetitionFilter.All);
             LoadPetitions($"Đã nhập {count} hồ sơ mới. Bỏ qua {incoming.Count - count} hồ sơ đã có.");
         }
         catch (Exception error)

@@ -16,6 +16,7 @@ namespace DangUy;
 
 public partial class MainWindow : Window
 {
+    private const string DarkModeSetting = "dark-mode";
     private readonly WorkStore localStore;
     private IWorkStore store;
     private readonly CultureInfo vietnamese = CultureInfo.GetCultureInfo("vi-VN");
@@ -31,8 +32,16 @@ public partial class MainWindow : Window
     private bool exiting;
     private readonly bool verification;
 
-    private enum TaskFilter { All, Open, InProgress, Completed, Overdue, Today, Urgent, Upcoming, Soon, Undated, Paused, Cancelled, Review }
+    private enum TaskFilter { All, Open, InProgress, Completed, CompletedOnTime, CompletedLate, Overdue, Today, Urgent, Upcoming, Soon, Undated, Paused, Cancelled, Review, Custom }
     private sealed record Choice<T>(T Value, string Label);
+    private static readonly Choice<TaskFilter>[] WorkStatusFilters =
+    [
+        new(TaskFilter.All, "Mọi trạng thái"), new(TaskFilter.Open, "Việc đang mở"), new(TaskFilter.InProgress, "Đang thực hiện"),
+        new(TaskFilter.Completed, "Đã hoàn thành"), new(TaskFilter.CompletedOnTime, "Hoàn thành đúng hạn"), new(TaskFilter.CompletedLate, "Hoàn thành trễ"),
+        new(TaskFilter.Overdue, "Quá hạn"), new(TaskFilter.Today, "Đến hạn hôm nay"),
+        new(TaskFilter.Urgent, "Còn 1–3 ngày"), new(TaskFilter.Upcoming, "Còn 4–7 ngày"), new(TaskFilter.Soon, "Đến hạn trong 7 ngày"), new(TaskFilter.Undated, "Chưa có hạn cụ thể"),
+        new(TaskFilter.Paused, "Tạm hoãn"), new(TaskFilter.Cancelled, "Đã hủy"), new(TaskFilter.Review, "Dữ liệu cần rà soát")
+    ];
     private sealed record ScopeStat(string Label, double Rate, string TotalLabel);
     private sealed record OwnerStat(string Name, string Scope, int Total, int Done, int Overdue);
     private sealed record ChartRow(TaskFilter Filter, string Label, int Count, Brush Fill, double Scale = 0)
@@ -75,22 +84,13 @@ public partial class MainWindow : Window
         this.sharing = sharing;
         this.store = sharing?.Store ?? store;
         this.verification = verification;
+        var app = (App)Application.Current;
+        app.ApplyDarkMode(localStore.GetSetting(DarkModeSetting) == "on");
         InitializeComponent();
+        UpdateAppearanceButton(app.IsDarkMode);
         WorkSelectionSummary.Text = PetitionSelectionSummary.Text = SelectionSummary(0);
         var version = GetType().Assembly.GetName().Version!;
         VersionText.Text = $"Phiên bản {version.ToString(3)}";
-        ScopeBox.ItemsSource = new Choice<WorkScope?>[] { new(null, "Tất cả phạm vi"), new(WorkScope.Unit, "Theo đơn vị"), new(WorkScope.Office, "Văn phòng Đảng ủy") };
-        WorkOriginFilter.ItemsSource = new Choice<WorkOrigin?>[] {
-            new(null, "Tất cả nguồn"), new(WorkOrigin.CityPartyCommittee, WorkItem.OriginName(WorkOrigin.CityPartyCommittee)),
-            new(WorkOrigin.Commune, WorkItem.OriginName(WorkOrigin.Commune)), new(WorkOrigin.Unassigned, WorkItem.OriginName(WorkOrigin.Unassigned))
-        };
-        StatusBox.ItemsSource = new Choice<TaskFilter>[] {
-            new(TaskFilter.All, "Mọi trạng thái"), new(TaskFilter.Open, "Việc đang mở"), new(TaskFilter.InProgress, "Đang thực hiện"),
-            new(TaskFilter.Completed, "Đã hoàn thành"), new(TaskFilter.Overdue, "Quá hạn"), new(TaskFilter.Today, "Đến hạn hôm nay"),
-            new(TaskFilter.Urgent, "Còn 1–3 ngày"), new(TaskFilter.Upcoming, "Còn 4–7 ngày"), new(TaskFilter.Soon, "Đến hạn trong 7 ngày"), new(TaskFilter.Undated, "Chưa có hạn cụ thể"),
-            new(TaskFilter.Paused, "Tạm hoãn"), new(TaskFilter.Cancelled, "Đã hủy"), new(TaskFilter.Review, "Dữ liệu cần rà soát")
-        };
-        ScopeBox.SelectedIndex = WorkOriginFilter.SelectedIndex = StatusBox.SelectedIndex = 0;
         LoadReminderSettings();
 
         using var iconResource = GetType().Assembly.GetManifestResourceStream("DangUy.App.ico")!;
@@ -122,8 +122,6 @@ public partial class MainWindow : Window
         };
         ReminderAudienceBox.ItemsSource = new Choice<ReminderAudience>[] { new(ReminderAudience.All, "Tất cả"), new(ReminderAudience.Tasks, "Nhiệm vụ"), new(ReminderAudience.Petitions, "Đơn thư") };
         ReminderAudienceBox.SelectedIndex = 0;
-        PetitionStatusBox.ItemsSource = PetitionFilters;
-        PetitionStatusBox.SelectedIndex = 0;
         LoadItems();
         LoadPetitions();
         if (sharing?.Remote is { HasSnapshot: false }) DataNav.IsChecked = true;
@@ -136,13 +134,42 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ToggleAppearance(object sender, RoutedEventArgs e)
+    {
+        var app = (App)Application.Current;
+        var enableDarkMode = !app.IsDarkMode;
+        try
+        {
+            app.ApplyDarkMode(enableDarkMode);
+            localStore.SetSetting(DarkModeSetting, enableDarkMode ? "on" : "off");
+        }
+        catch (Exception error)
+        {
+            app.ApplyDarkMode(!enableDarkMode);
+            ReportFailure("Lưu giao diện", error);
+            return;
+        }
+
+        UpdateAppearanceButton(app.IsDarkMode);
+        Refresh();
+        RefreshPetitions();
+        RebuildReminderSections();
+    }
+
+    private void UpdateAppearanceButton(bool darkMode)
+    {
+        AppearanceButton.Content = darkMode ? "Chế độ sáng" : "Chế độ tối";
+        ButtonIcon.SetGlyph(AppearanceButton, (Geometry)FindResource(darkMode ? "IconSun" : "IconMoon"));
+    }
+
     private void LoadItems(string? message = null, string? selectedId = null)
     {
-        UndoWorkDeleteButton.Visibility = VisibleIf(store.HasDeletedWork());
+        UndoWorkDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedWork());
         updating = true;
         items = store.Load();
         relatedKeys = items.Select(RelatedKey).Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        PopulateWorkFilters();
         PopulateOwners();
         updating = false;
         Refresh(selectedId);
@@ -150,9 +177,40 @@ public partial class MainWindow : Window
         if (message is not null) FooterText.Text = message;
     }
 
-    private WorkScope? SelectedScope => (ScopeBox.SelectedItem as Choice<WorkScope?>)?.Value;
-    private WorkOrigin? SelectedOrigin => (WorkOriginFilter.SelectedItem as Choice<WorkOrigin?>)?.Value;
-    private IEnumerable<WorkItem> ScopedItems => items.Where(item => SelectedScope is null || SelectedScope == item.Scope);
+    private string? SelectedScope => (ScopeBox.SelectedItem as Choice<string?>)?.Value;
+    private string? SelectedOrigin => (WorkOriginFilter.SelectedItem as Choice<string?>)?.Value;
+    private string? SelectedWorkCategory => (WorkCategoryFilter.SelectedItem as Choice<string?>)?.Value;
+    private IEnumerable<WorkItem> ScopedItems => items.Where(item => SelectedScope is null || SelectionCatalog.Equality.Equals(SelectedScope, item.ScopeChoice));
+
+    private void PopulateWorkFilters()
+    {
+        PopulateLabelFilter(ScopeBox, "Tất cả phạm vi", Enum.GetValues<WorkScope>().Select(WorkItem.ScopeName), items.Select(item => item.CustomScope));
+        PopulateLabelFilter(WorkOriginFilter, "Tất cả nguồn",
+            new[] { WorkOrigin.CityPartyCommittee, WorkOrigin.Commune, WorkOrigin.Unassigned }.Select(WorkItem.OriginName), items.Select(item => item.CustomOrigin));
+        PopulateLabelFilter(WorkCategoryFilter, "Tất cả nhóm", [], items.Select(item => item.Category));
+        var statuses = FilterLabels(items.Select(item => item.CustomStatus)).Select(label => new Choice<TaskFilter>(TaskFilter.Custom, label));
+        PopulateStatusFilter(StatusBox, WorkStatusFilters.Concat(statuses).ToArray());
+    }
+
+    private IEnumerable<string> FilterLabels(IEnumerable<string?> values) => values.OfType<string>().Select(label => label.Trim())
+        .Where(label => label.Length > 0).Distinct(SelectionCatalog.Equality).OrderBy(label => label, StringComparer.Create(vietnamese, true));
+
+    private void PopulateLabelFilter(ComboBox box, string all, IEnumerable<string> defaults, IEnumerable<string?> custom)
+    {
+        var previous = (box.SelectedItem as Choice<string?>)?.Value;
+        var labels = defaults.Concat(FilterLabels(custom)).Distinct(SelectionCatalog.Equality);
+        var choices = labels.Select(label => new Choice<string?>(label, label)).Prepend(new Choice<string?>(null, all)).ToArray();
+        box.ItemsSource = choices;
+        box.SelectedItem = choices.FirstOrDefault(choice => SelectionCatalog.Equality.Equals(choice.Value, previous)) ?? choices[0];
+    }
+
+    private static void PopulateStatusFilter<T>(ComboBox box, Choice<T>[] choices)
+    {
+        var previous = box.SelectedItem as Choice<T>;
+        box.ItemsSource = choices;
+        box.SelectedItem = previous is null ? choices[0] : choices.FirstOrDefault(choice =>
+            EqualityComparer<T>.Default.Equals(choice.Value, previous.Value) && SelectionCatalog.Equality.Equals(choice.Label, previous.Label)) ?? choices[0];
+    }
 
     private void PopulateOwners()
     {
@@ -167,24 +225,30 @@ public partial class MainWindow : Window
     {
         var owner = OwnerBox.SelectedItem as string;
         var origin = SelectedOrigin;
-        return ScopedItems.Where(item => (origin is null || item.Origin == origin) && MatchesWorkDates(item, workDates) &&
+        return ScopedItems.Where(item => (origin is null || SelectionCatalog.Equality.Equals(item.OriginLabel, origin)) && MatchesWorkDates(item, workDates) &&
             (owner is null or "Tất cả phụ trách" || (owner == "Chưa phân công" ? item.Owners.Length == 0 : WorkItem.SplitOwners(item.Owners).Contains(owner, StringComparer.OrdinalIgnoreCase)))).ToArray();
     }
 
     private IEnumerable<WorkItem> TaskResults(IEnumerable<WorkItem> source)
     {
-        var mode = (StatusBox.SelectedItem as Choice<TaskFilter>)?.Value ?? TaskFilter.All;
+        var status = StatusBox.SelectedItem as Choice<TaskFilter>;
+        var mode = status?.Value ?? TaskFilter.All;
+        var category = SelectedWorkCategory;
         var search = WorkItem.SearchKey(SearchBox.Text.Trim()).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (var item in source)
         {
+            if (category is not null && !SelectionCatalog.Equality.Equals(item.Category.Trim(), category)) continue;
             var deadline = item.Deadline(today);
             var match = mode switch
             {
                 TaskFilter.Open => IsOpen(deadline), TaskFilter.InProgress => IsInProgress(deadline), TaskFilter.Completed => deadline == DeadlineState.Completed,
+                TaskFilter.CompletedOnTime => deadline == DeadlineState.Completed && item.Completed <= item.Due,
+                TaskFilter.CompletedLate => deadline == DeadlineState.Completed && item.Completed > item.Due,
                 TaskFilter.Overdue => deadline == DeadlineState.Overdue, TaskFilter.Today => deadline == DeadlineState.Today,
                 TaskFilter.Urgent => deadline == DeadlineState.Urgent, TaskFilter.Upcoming => deadline == DeadlineState.Soon, TaskFilter.Soon => IsSoon(deadline),
                 TaskFilter.Undated => deadline == DeadlineState.Unscheduled, TaskFilter.Paused => deadline == DeadlineState.Paused,
-                TaskFilter.Cancelled => deadline == DeadlineState.Cancelled, TaskFilter.Review => item.NeedsReview(today) || relatedKeys.Contains(RelatedKey(item)), _ => true
+                TaskFilter.Cancelled => deadline == DeadlineState.Cancelled, TaskFilter.Review => item.NeedsReview() || relatedKeys.Contains(RelatedKey(item)),
+                TaskFilter.Custom => SelectionCatalog.Equality.Equals(item.CustomStatus?.Trim(), status!.Label), _ => true
             };
             if (!match) continue;
             var haystack = search.Length == 0 ? "" : WorkItem.SearchKey($"{item.Code} {item.Title} {item.Owners} {item.Category}");
@@ -207,18 +271,19 @@ public partial class MainWindow : Window
         TotalMetric.Text = filtered.Length.ToString(vietnamese);
         DoneDetail.Text = filtered.Length == 0 ? "Không có nhiệm vụ khớp bộ lọc" : $"{(double)finished / filtered.Length:P0} đã hoàn thành";
         UpdateCharts(deadlines, finished, overdue, dueToday, soon);
-        ScopeStats.ItemsSource = Enum.GetValues<WorkScope>().Where(scope => SelectedScope is null || scope == SelectedScope).Select(scope =>
+        ScopeStats.ItemsSource = ScopeBox.Items.Cast<Choice<string?>>().Select(choice => choice.Value).OfType<string>()
+            .Where(scope => SelectedScope is null || SelectionCatalog.Equality.Equals(scope, SelectedScope)).Select(scope =>
         {
-            var group = filtered.Where(item => item.Scope == scope).ToArray();
+            var group = filtered.Where(item => SelectionCatalog.Equality.Equals(item.ScopeChoice, scope)).ToArray();
             var done = group.Count(item => item.Deadline(today) == DeadlineState.Completed);
-            return new ScopeStat(scope == WorkScope.Unit ? "Theo đơn vị" : "Văn phòng Đảng ủy", group.Length == 0 ? 0 : (double)done / group.Length * 100, $"{done} / {group.Length} việc");
+            return new ScopeStat(scope, group.Length == 0 ? 0 : (double)done / group.Length * 100, $"{done} / {group.Length} việc");
         }).ToArray();
         var selectedOwner = OwnerBox.SelectedItem as string;
         OwnerStats.ItemsSource = filtered.SelectMany(item => (item.Owners.Length == 0 ? new[] { item.Party } : WorkItem.SplitOwners(item.Owners))
                 .Select(name => (item, name)))
             .Where(row => selectedOwner is null or "Tất cả phụ trách" || string.Equals(row.name, selectedOwner, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(row => (row.item.Scope, row.name)).OrderBy(group => group.Key.Scope).ThenBy(group => group.Key.name, StringComparer.Create(vietnamese, true))
-            .Select(group => new OwnerStat(group.Key.name, WorkItem.ScopeLabel(group.Key.Scope), group.Count(),
+            .GroupBy(row => (row.item.Scope, row.item.ScopeChoice, row.name)).OrderBy(group => group.Key.Scope).ThenBy(group => group.Key.name, StringComparer.Create(vietnamese, true))
+            .Select(group => new OwnerStat(group.Key.name, group.First().item.ScopeDisplay, group.Count(),
                 group.Count(row => row.item.Deadline(today) == DeadlineState.Completed), group.Count(row => row.item.Deadline(today) == DeadlineState.Overdue))).ToArray();
         UndatedLink.Content = $"{deadlines.Count(state => state == DeadlineState.Unscheduled)} việc chưa có hạn cụ thể  ›";
 
@@ -230,7 +295,7 @@ public partial class MainWindow : Window
         RefreshGridRows(WorkGrid, gridRows, selectedId, WorkChecksChanged);
         UpdateWorkSelection();
         GridTotal.Text = gridRows.Length == 0 ? "Không có nhiệm vụ khớp bộ lọc." : $"{gridRows.Length} nhiệm vụ";
-        var reviewCount = items.Count(item => item.NeedsReview(today) || relatedKeys.Contains(RelatedKey(item)));
+        var reviewCount = items.Count(item => item.NeedsReview() || relatedKeys.Contains(RelatedKey(item)));
         FooterText.Text = $"{items.Count} nhiệm vụ  ·  {reviewCount} dòng dữ liệu cần rà soát";
         if (today != previousDay)
         {
@@ -269,7 +334,7 @@ public partial class MainWindow : Window
     private TaskLine GridRow(WorkItem item)
     {
         var (accent, _) = StatusColors(item.Deadline(today));
-        return new(item, item.Code.Length == 0 ? "—" : item.Code, item.Title, item.Party, item.DueLabel, item.Due ?? DateOnly.MaxValue, item.DeadlineLabel(today), accent);
+        return new(item, item.Code.Length == 0 ? "—" : item.Code, item.Title, item.Party, item.DueLabel, item.Due ?? DateOnly.MaxValue, item.ProgressLabel(today), accent);
     }
 
     private QueueLine QueueRow(WorkItem item)
@@ -278,18 +343,18 @@ public partial class MainWindow : Window
         return new(item, item.Title, $"{item.Party}  ·  {WorkItem.Format(item.Due)}", item.DeadlineLabel(today), accent, tint);
     }
 
-    private static readonly (Brush Accent, Brush Tint) OverdueColors = Colors("#A43A2A", "#FCEBE5");
-    private static readonly (Brush Accent, Brush Tint) UrgentColors = Colors("#80531B", "#F9EBD1");
-    private static readonly (Brush Accent, Brush Tint) SoonColors = Colors("#6E5A28", "#F6F0DA");
-    private static readonly (Brush Accent, Brush Tint) CompletedColors = Colors("#23665C", "#E6F3EF");
-    private static readonly (Brush Accent, Brush Tint) DefaultColors = Colors("#48646D", "#EDF5F7");
-    private static readonly Brush ActiveChartColor = ChartColor("#327987");
-    private static readonly Brush ActiveSegmentColor = ChartColor("#85CED1");
-    private static readonly Brush UrgentChartColor = ChartColor("#B78134");
-    private static readonly Brush UpcomingChartColor = ChartColor("#C3A45B");
-    private static readonly Brush CancelledChartColor = ChartColor("#8A949D");
+    private static (Brush Accent, Brush Tint) OverdueColors => (PaletteBrush("Red"), PaletteBrush("OverdueTint"));
+    private static (Brush Accent, Brush Tint) UrgentColors => (PaletteBrush("UrgentAccent"), PaletteBrush("UrgentTint"));
+    private static (Brush Accent, Brush Tint) SoonColors => (PaletteBrush("SoonAccent"), PaletteBrush("SoonTint"));
+    private static (Brush Accent, Brush Tint) CompletedColors => (PaletteBrush("CompletedAccent"), PaletteBrush("CompletedTint"));
+    private static (Brush Accent, Brush Tint) DefaultColors => (PaletteBrush("Muted"), PaletteBrush("DefaultTint"));
+    private static Brush ActiveChartColor => PaletteBrush("ActiveChart");
+    private static Brush ActiveSegmentColor => PaletteBrush("Brand");
+    private static Brush UrgentChartColor => PaletteBrush("UrgentChart");
+    private static Brush UpcomingChartColor => PaletteBrush("UpcomingChart");
+    private static Brush CancelledChartColor => PaletteBrush("CancelledChart");
 
-    private static Brush ChartColor(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
+    private static Brush PaletteBrush(string key) => (Brush)Application.Current.FindResource(key);
 
     private static (Brush Accent, Brush Tint) StatusColors(DeadlineState status) => status switch
     {
@@ -297,7 +362,6 @@ public partial class MainWindow : Window
         DeadlineState.Soon => SoonColors, DeadlineState.Completed => CompletedColors, _ => DefaultColors
     };
 
-    private static (Brush, Brush) Colors(string accent, string tint) => ((Brush)new BrushConverter().ConvertFromString(accent)!, (Brush)new BrushConverter().ConvertFromString(tint)!);
     private static bool IsOpen(DeadlineState state) => state <= DeadlineState.Unscheduled;
     private static bool IsInProgress(DeadlineState state) => IsOpen(state) && state != DeadlineState.Overdue;
     private static bool IsSoon(DeadlineState state) => state is DeadlineState.Today or DeadlineState.Urgent or DeadlineState.Soon;
@@ -318,8 +382,8 @@ public partial class MainWindow : Window
         PetitionsPage.Visibility = PetitionFooter.Visibility = VisibleIf(page == 4);
         FooterText.Visibility = VisibleIf(page != 4);
         Filters.Visibility = VisibleIf(page is 0 or 1);
-        ReportButton.Visibility = VisibleIf(page == 0);
-        NewButton.Visibility = VisibleIf(page is 0 or 1 or 4);
+        ReportButton.Visibility = VisibleIf(page is 0 or 1 or 4);
+        NewButton.Visibility = VisibleIf(IsAdmin && page is 0 or 1 or 4);
         if (page == 2 && reminderNotice is { IsPreview: false } notice) notice.Close();
         NewButton.Content = page == 4 ? "Thêm hồ sơ" : "Thêm nhiệm vụ";
         PageHeading.Text = page switch
@@ -345,7 +409,7 @@ public partial class MainWindow : Window
     private void ClearFilters(object sender, RoutedEventArgs e)
     {
         updating = true;
-        ScopeBox.SelectedIndex = WorkOriginFilter.SelectedIndex = StatusBox.SelectedIndex = 0;
+        ScopeBox.SelectedIndex = WorkOriginFilter.SelectedIndex = WorkCategoryFilter.SelectedIndex = StatusBox.SelectedIndex = 0;
         SetWorkDates(null);
         PopulateOwners();
         OwnerBox.SelectedIndex = 0;
@@ -366,6 +430,7 @@ public partial class MainWindow : Window
         var filter = tag is TaskFilter chartFilter ? chartFilter : Enum.Parse<TaskFilter>((string)tag);
         updating = true;
         SearchBox.Clear();
+        WorkCategoryFilter.SelectedIndex = 0;
         StatusBox.SelectedItem = ((IEnumerable<Choice<TaskFilter>>)StatusBox.ItemsSource).First(item => item.Value == filter);
         updating = false;
         TasksNav.IsChecked = true;
@@ -511,14 +576,16 @@ public partial class MainWindow : Window
 
     private void EditWork(WorkItem? item)
     {
+        if (item is null && !IsAdmin) return;
         IReadOnlyList<string> history;
         try { history = item is null ? Array.Empty<string>() : store.History(item.Id); }
         catch (Exception error) { ReportFailure("Mở nhiệm vụ", error); return; }
         var related = item is null || !relatedKeys.Contains(RelatedKey(item)) ? Array.Empty<WorkItem>() : items.Where(other => other.Id != item.Id && RelatedKey(other) == RelatedKey(item)).ToArray();
-        var editor = new WorkEditor(item, SelectedScope ?? WorkScope.Office, SelectedOrigin ?? WorkOrigin.Unassigned, related,
+        var editor = new WorkEditor(item, SelectedScope ?? WorkItem.ScopeName(WorkScope.Office), SelectedOrigin ?? WorkItem.OriginName(WorkOrigin.Unassigned), related,
             history, items, new SelectionCatalog(store),
-            item is null ? null : owner => DeleteWork([item], owner),
-            saved => System.Threading.Tasks.Task.Run(() => store.Save(saved, item))) { Owner = this };
+            item is null || !IsAdmin ? null : owner => DeleteWork([item], owner),
+            saved => System.Threading.Tasks.Task.Run(() => store.Save(saved, item)),
+            progressOnly: !IsAdmin, readOnly: sharing?.Remote is { Role: null }) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try { LoadItems(item is null ? "Đã thêm nhiệm vụ." : "Đã lưu thay đổi.", saved.Id); }
         catch (Exception error) { ReportFailure("Cập nhật danh sách nhiệm vụ", error); }
@@ -526,7 +593,7 @@ public partial class MainWindow : Window
 
     private bool DeleteWork(IReadOnlyList<WorkItem> selected, Window owner)
     {
-        if (selected.Count == 0) return false;
+        if (!IsAdmin || selected.Count == 0) return false;
         const string action = "Xóa nhiệm vụ";
         const string consequence = "Lịch sử thay đổi đi kèm cũng sẽ bị xóa.";
         var first = selected[0];
@@ -545,6 +612,7 @@ public partial class MainWindow : Window
 
     private void UndoWorkDeletion(object sender, RoutedEventArgs e)
     {
+        if (!IsAdmin) return;
         try
         {
             var restored = store.UndoWorkDeletion();
@@ -568,6 +636,7 @@ public partial class MainWindow : Window
 
     private async void ImportWorkbook(object sender, RoutedEventArgs e)
     {
+        if (!IsAdmin) return;
         var dialog = new OpenFileDialog { Filter = "Bảng tính Excel (*.xlsx)|*.xlsx", Title = "Chọn bảng theo dõi công việc" };
         if (dialog.ShowDialog(this) != true) return;
         importsInProgress++;
@@ -578,7 +647,7 @@ public partial class MainWindow : Window
             var incoming = await System.Threading.Tasks.Task.Run(() => WorkbookData.Read(dialog.FileName));
             var existing = items.Where(item => item.SourceKey.Length > 0).Select(item => item.SourceKey).ToHashSet(StringComparer.Ordinal);
             var knownCodes = items.Concat(incoming).Where(item => RelatedKey(item).Length > 0).GroupBy(RelatedKey).Where(group => group.Select(row => row.SourceKey).Distinct().Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
-            var preview = new ImportPreview(incoming, existing, knownCodes, RelatedKey, today) { Owner = this };
+            var preview = new ImportPreview(incoming, existing, knownCodes, RelatedKey) { Owner = this };
             if (preview.ShowDialog() != true) { Refresh(); return; }
             var target = store;
             var count = await System.Threading.Tasks.Task.Run(() => target.Import(incoming));
@@ -605,6 +674,7 @@ public partial class MainWindow : Window
 
     private async void MakeBackup(object sender, RoutedEventArgs e)
     {
+        if (!IsAdmin) return;
         var cloud = sharing?.Remote as CloudWorkStore;
         if (sharing?.Remote is not null && cloud is null) return;
         var dialog = new SaveFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db", FileName = $"Sao-luu-cong-viec-{today:yyyy-MM-dd}.db" };
@@ -620,7 +690,7 @@ public partial class MainWindow : Window
 
     private void RestoreBackup(object sender, RoutedEventArgs e)
     {
-        if (sharing?.Remote is not null) return;
+        if (!IsAdmin || sharing?.Remote is not null) return;
         var dialog = new OpenFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db" };
         if (dialog.ShowDialog(this) != true) return;
         var data = sharing?.Hosting == true ? "Dữ liệu chung của các thiết bị" : "Dữ liệu hiện tại";
@@ -712,10 +782,10 @@ public partial class MainWindow : Window
             items.All(item => item.Origin == WorkOrigin.Unassigned), "existing tasks start without a source and the task grid has a source column");
         var city = items.First(item => item.Scope == WorkScope.Office);
         var commune = items.First(item => item.Scope == WorkScope.Unit && item.Due.HasValue);
-        var editor = new WorkEditor(city, city.Scope, WorkOrigin.Unassigned, Array.Empty<WorkItem>(), Array.Empty<string>(), items, new SelectionCatalog(store)) { Owner = this };
+        var editor = new WorkEditor(city, city.ScopeChoice, WorkItem.OriginName(WorkOrigin.Unassigned), [], [], items, new SelectionCatalog(store)) { Owner = this };
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
-            editor.OriginBox.SelectedValue = WorkOrigin.CityPartyCommittee;
+            editor.OriginBox.SelectedItem = WorkItem.OriginName(WorkOrigin.CityPartyCommittee);
             editor.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }));
         Verification.Require(editor.ShowDialog() == true && editor.Result?.Origin == WorkOrigin.CityPartyCommittee, "task editor saves the chosen source");

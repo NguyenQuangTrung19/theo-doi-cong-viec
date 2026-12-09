@@ -5,25 +5,25 @@
         Title="Nhắc thời hạn" Width="395" SizeToContent="Height" WindowStartupLocation="Manual"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
         Topmost="True" AllowsTransparency="True" Background="Transparent" Style="{StaticResource AppWindow}">
-  <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource InputLine}" BorderThickness="1" CornerRadius="15"
+  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource InputLine}" BorderThickness="1" CornerRadius="15"
           Padding="16,15,16,14">
     <StackPanel>
       <DockPanel LastChildFill="True" Margin="0,0,0,13">
-        <Border DockPanel.Dock="Left" Width="35" Height="35" Background="{StaticResource Brand}" CornerRadius="9" Margin="0,0,9,0">
-          <ContentControl Style="{StaticResource NavGlyph}" Margin="0" Foreground="{StaticResource Ink}" Content="{StaticResource IconBell}" />
+        <Border DockPanel.Dock="Left" Width="35" Height="35" Background="{DynamicResource Brand}" CornerRadius="9" Margin="0,0,9,0">
+          <ContentControl Style="{StaticResource NavGlyph}" Margin="0" Foreground="{DynamicResource BrandInk}" Content="{StaticResource IconBell}" />
         </Border>
         <StackPanel VerticalAlignment="Center">
           <TextBlock x:Name="NoticeHeading" Text="Nhắc thời hạn" Style="{StaticResource SectionTitle}" />
           <TextBlock Text="Theo dõi công việc" Style="{StaticResource Caption}" />
         </StackPanel>
       </DockPanel>
-      <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="10,7" Margin="0,0,0,5">
+      <Border Background="{DynamicResource Canvas}" CornerRadius="8" Padding="10,7" Margin="0,0,0,5">
         <StackPanel>
           <TextBlock Text="Nhiệm vụ" FontWeight="SemiBold" />
           <TextBlock x:Name="TaskSummary" Style="{StaticResource Caption}" Margin="0,2,0,0" />
         </StackPanel>
       </Border>
-      <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="10,7">
+      <Border Background="{DynamicResource Canvas}" CornerRadius="8" Padding="10,7">
         <StackPanel>
           <TextBlock Text="Đơn thư" FontWeight="SemiBold" />
           <TextBlock x:Name="PetitionSummary" Style="{StaticResource Caption}" Margin="0,2,0,0" />
