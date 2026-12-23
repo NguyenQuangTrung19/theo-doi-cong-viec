@@ -1,0 +1,102 @@
+import {chromium} from 'playwright-core'
+import {pathToFileURL} from 'node:url'
+import {readFile} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+
+const browser=await chromium.launch({channel:'msedge'})
+try{
+  const ctx=await browser.newContext({offline:true,locale:'vi-VN',viewport:{width:1366,height:820}})
+  const page=await ctx.newPage()
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('dialog',dialog=>dialog.accept())
+  page.setDefaultTimeout(4000)
+  const click=s=>page.click(s)
+  const fill=(key,value)=>page.fill('#modal [name='+key+']',value)
+  const open=key=>click('[data-pick='+key+']')
+  const manager='#catalogManager'
+  const keys=['place','chair','guests','prepare','lead','staff']
+  const snapshot=async name=>{if(process.env.SCREENSHOTS)await page.screenshot({path:'tmp/'+name+'.png'})}
+  await page.goto(pathToFileURL('dist/LichTuan.html').href)
+  await click('#catalogs')
+  await snapshot('manager')
+  for(const key of keys){
+    await page.selectOption('#category',key)
+    await page.fill('#itemName','Mục '+key)
+    await click('#itemForm .primary')
+    await page.fill('#findItem','muc '+key)
+    assert.equal(await page.locator('#items .catalog-item').count(),1)
+    await click('#items [data-edit]')
+    await page.fill('#itemName','Mục mới '+key)
+    await click('#itemForm .primary')
+    await page.fill('#itemName',' MỤC  MỚI '+key)
+    await click('#itemForm .primary')
+    assert.equal(await page.locator('#itemName').evaluate(el=>el.checkValidity()),false)
+  }
+  await click('#catalogManager .footer button')
+  await page.reload()
+  await click('#create')
+  await fill('title','Họp phân công')
+  await fill('date','2027-03-22')
+  await fill('time','09:00')
+  await open('place')
+  await snapshot('pick')
+  await page.fill('#choices input','hoi truong b')
+  await page.press('#choices input','Enter')
+  assert.equal(await page.inputValue('[name=place]'),'Hội trường B')
+  await click('summary')
+  await fill('guests','Tổ 1')
+  for(const key of keys){
+    await open(key)
+    if(key==='guests')await snapshot('multiple')
+    await page.fill('#choices input','muc moi')
+    await click('#choices .option')
+    if(!['chair','place'].includes(key))await click('#choices .done')
+  }
+  await click('#modal .primary')
+  await click('#catalogs')
+  for(const key of keys){
+    await page.selectOption('#category',key)
+    await page.fill('#findItem','Mục mới '+key)
+    await click('#items [data-remove]')
+    assert.equal(await page.locator('#items .catalog-item').count(),0)
+  }
+  await page.reload()
+  await click('.entry')
+  await open('place')
+  assert.doesNotMatch(await page.innerText('.options'),/Mục mới/)
+  await click('.manage-list')
+  await page.fill('#itemName','Phòng một cửa')
+  await click('#itemForm .primary')
+  await click('#catalogManager .footer button')
+  await page.waitForSelector('#choices:popover-open')
+  assert.match(await page.innerText('.options'),/Phòng một cửa/)
+  await click('#choices .done')
+  await click('#modal .modalHead .cancel')
+  await click('#export')
+  const download=page.waitForEvent('download')
+  await click('#modal .primary')
+  const buffer=await readFile(await (await download).path())
+  await page.setInputFiles('#files',{name:'lich.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer})
+  await page.waitForSelector('article')
+  await click('article .check input')
+  await click('article summary')
+  for(const key of keys){
+    assert.equal(await page.inputValue('article [name='+key+']'),(key==='guests'?'Tổ 1\n':'')+'Mục mới '+key)
+  }
+  await page.setViewportSize({width:390,height:844})
+  await open('staff')
+  await snapshot('mobileList')
+  await page.fill('#choices input','Đ/c Hải')
+  await click('.add-choice')
+  await click('.done')
+  assert.equal(await page.inputValue('article [name=staff]'),'Mục mới staff\nĐ/c Hải')
+  await click('#modal .modalHead .cancel')
+  await click('#catalogs')
+  await page.selectOption('#category','staff')
+  await snapshot('mobileManager')
+  assert.match(await page.innerText('#items'),/Đ\/c Hải/)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  assert.deepEqual(errors,[])
+  console.log('OK: six lists, create, edit, delete, search, selection, old values, Word, import review, mobile')
+} finally {await browser.close()}

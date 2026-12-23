@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lịch tuần · Đảng ủy xã Hòa Hội</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<header><div class="wrap flex">
+  <div class="logo"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+    <rect width="40" height="40" rx="11" fill="#235fe5"/>
+    <g fill="none" stroke="white" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="10" width="22" height="22" rx="4"/><path d="M9 16h22M15 7v6M25 7v6M15 23l3.5 3.5L25 20"/>
+    </g></svg>Lịch tuần</div>
+  <div class="unit">Đảng ủy xã Hòa Hội</div>
+  <span class="push"></span>
+  <div id="saved"></div>
+  <button id="catalogs" class="quiet" aria-label="Quản lý danh mục"><i data-icon="ListChecks"></i><span>Danh mục</span></button>
+  <button id="help" class="quiet"><i data-icon="CircleQuestionMark"></i><span>Hướng dẫn</span></button>
+</div></header>
+<main class="wrap">
+  <div class="flex heading">
+    <div><h1>Lịch công tác <span id="week"></span></h1><p>Thường trực Đảng ủy xã Hòa Hội</p></div>
+    <span class="push"></span>
+    <button id="create"><i data-icon="Plus"></i>Thêm lịch</button>
+    <button id="export" class="primary"><i data-icon="Download"></i>Xuất lịch</button>
+  </div>
+  <div class="layout">
+    <aside>
+      <div class="panel month">
+        <div class="flex"><h2 id="month"></h2><span class="push"></span>
+          <button class="icon" id="backMonth" aria-label="Tháng trước"><i data-icon="ChevronLeft"></i></button>
+          <button class="icon" id="nextMonth" aria-label="Tháng sau"><i data-icon="ChevronRight"></i></button>
+        </div>
+        <div id="dates"></div>
+      </div>
+      <div class="panel upload">
+        <h2>Nhập văn bản</h2>
+        <button id="drop">
+          <svg width="100" height="69" viewBox="0 0 100 69" aria-hidden="true">
+            <ellipse cx="50" cy="60" rx="42" ry="5" fill="#dfebff"/>
+            <g transform="rotate(12 65 35)">
+              <path d="M50 11h25l9 9v35a3 3 0 0 1-3 3H50a3 3 0 0 1-3-3V14a3 3 0 0 1 3-3" fill="white" stroke="#ffb1ac"/>
+              <path d="M75 11v9h9" fill="#ffc8c6"/>
+              <path d="M55 26h20M55 31h18" stroke="#f4c3c4" stroke-width="2"/>
+              <rect x="57" y="37" width="30" height="15" rx="3" fill="#e6494d"/>
+              <text x="72" y="48" fill="white" font-size="10" font-weight="800" text-anchor="middle">PDF</text>
+            </g>
+            <g transform="rotate(-10 37 33)">
+              <path d="M23 5h26l11 11v39a3 3 0 0 1-3 3H23a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3" fill="white" stroke="#8fbaff"/>
+              <path d="M49 5v11h11" fill="#9bc2ff"/>
+              <path d="M28 22h23M28 28h23M28 34h21M28 40h23M28 46h15" stroke="#78aaff" stroke-width="2.4"/>
+              <rect x="10" y="25" width="26" height="26" rx="4" fill="#2163da"/>
+              <text x="23" y="44" fill="white" font-size="17" font-weight="800" text-anchor="middle">W</text>
+            </g>
+          </svg>
+          <strong>Kéo thả tệp vào đây</strong>
+          <small>Word, PDF và PDF scan · Tối đa 30 MB</small>
+          <span class="choose"><i data-icon="Upload"></i>Chọn tệp</span>
+        </button>
+        <label class="scan-option"><input type="checkbox" id="forceOCR">Luôn dùng OCR cho PDF</label>
+        <input type="file" accept=".docx,.pdf" id="files" multiple hidden>
+      </div>
+    </aside>
+    <section class="panel agenda">
+      <div class="toolbar flex">
+        <div class="arrows flex">
+          <button id="prev" aria-label="Tuần trước"><i data-icon="ChevronLeft"></i></button>
+          <button id="next" aria-label="Tuần sau"><i data-icon="ChevronRight"></i></button>
+        </div>
+        <h2 id="range"></h2>
+        <button id="today">Hôm nay</button><span class="push"></span>
+        <button id="search" class="icon" aria-label="Tìm trong tuần"><i data-icon="Search"></i></button>
+        <button id="more" class="icon" aria-label="Tùy chọn tuần"><i data-icon="Ellipsis"></i></button>
+      </div>
+      <div id="searchBox" hidden><input id="query" type="search" aria-label="Tìm kiếm" placeholder="Tìm nội dung, địa điểm hoặc người tham dự…"></div>
+      <div id="list"></div>
+    </section>
+  </div>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<dialog id="catalogManager" aria-labelledby="catalogTitle"></dialog>
+<dialog id="reading" aria-labelledby="readingTitle">
+  <h2 id="readingTitle">Đang đọc văn bản</h2><p id="readingFile"></p>
+  <progress id="progress"></progress>
+  <div class="flex"><span id="status" role="status"></span><span class="push"></span>
+    <button id="stop">Hủy nhập</button>
+  </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<div id="drag" hidden>Thả tệp Word hoặc PDF để nhập lịch</div>
+<!--LEGAL-->
+<script type="text/plain" id="ocr-code">/*OCR*/</script>
+<script>/*BUNDLE*/</script></body></html>

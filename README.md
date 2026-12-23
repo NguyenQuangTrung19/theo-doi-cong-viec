@@ -2,6 +2,10 @@
 
 Ứng dụng Windows quản lý nhiệm vụ và theo dõi giải quyết đơn thư. Tổng quan hiển thị thống kê riêng cho hai danh sách. Mục **Nhắc việc** gom các mục quá hạn hoặc đến hạn trong 7 ngày.
 
+**[Tải Lịch tuần (.zip)](https://github.com/NguyenQuangTrung19/theo-doi-cong-viec/raw/refs/heads/main/LichTuan/LichTuan.zip)** · [Hướng dẫn sử dụng](LichTuan/README.md)
+
+Giải nén rồi mở `LichTuan.html` bằng Edge hoặc Chrome. Tiện ích chạy ngoại tuyến, đọc giấy mời và công văn Word hoặc PDF, nhận dạng chữ tiếng Việt trên bản scan và xuất lịch công tác ra Word.
+
 ## Hướng dẫn sử dụng
 
 Bấm **Chế độ tối** ở cuối thanh bên để đổi giao diện. Bấm **Chế độ sáng** để đổi lại. Ứng dụng ghi nhớ lựa chọn trên máy đang sử dụng.

@@ -1,0 +1,8 @@
+node_modules/
+tmp/
+dist/
+*.pdf
+*.docx
+!/mau.docx
+*NoiBo*.html
+week.json

@@ -1,0 +1,26 @@
+{
+  "name": "lichtuan",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test test.mjs",
+    "build": "node build.mjs",
+    "package": "node build.mjs --package",
+    "test:browser": "node browser-test.mjs && node catalog-test.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@tesseract.js-data/vie": "^1.0.0",
+    "fflate": "^0.8.4",
+    "lucide": "^1.95.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js-core": "^6.1.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  },
+  "private": true
+}
