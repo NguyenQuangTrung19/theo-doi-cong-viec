@@ -14,16 +14,12 @@ internal sealed record TaskDocument(string Title, string Code, DateOnly? Issued,
     public bool Any => Title.Length > 0 || Code.Length > 0 || Issued.HasValue;
     public bool Complete => Title.Length > 0 && Code.Length > 0 && Issued.HasValue;
 
-    internal TaskDocument WithFallback(TaskDocument scan)
+    internal TaskDocument WithFallback(TaskDocument scan) => this with
     {
-        var merged = this with
-        {
-            Title = Title.Length == 0 ? scan.Title : Title,
-            Code = Code.Length == 0 ? scan.Code : Code,
-            Issued = Issued ?? scan.Issued
-        };
-        return merged with { UsedOcr = merged != this };
-    }
+        Title = Title.Length == 0 ? scan.Title : Title,
+        Code = Code.Length == 0 ? scan.Code : Code,
+        Issued = Issued ?? scan.Issued
+    };
 
     internal static TaskDocument Read(string path)
     {
@@ -72,10 +68,19 @@ internal sealed record TaskDocument(string Title, string Code, DateOnly? Issued,
     private static Regex Pattern(string expression) =>
         new(expression, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
+    // Spaces and line breaks can occur inside a field in a table or a signed PDF.
+    // Restrict digit substitutions to numeric parts, preserving the issuing agency.
+    private const string Digit = @"[0-9OoIl]";
+    private const string Pair = Digit + @"(?: *" + Digit + ")?";
     private static readonly Regex Number = Pattern(
-        @"^(?:[|*]\s*)?(?:số|sô|so|s0)(?:\s+văn\s+bản|\s*,?\s+ký\s+hiệu)?\s*[:：.]?\s*(?<id>\d(?:\s*[\dOo]){0,6}(?:\s*[/\-–—]\s*[\p{L}\d.]{1,24}){0,6})(?=\s|[,;]|$)");
+        @"(?<!\p{L})s *[ốôổỗồộóo0](?:\s+v[ăa]n\s+b[ảa]n|\s*,?\s*k[ýy]\s+hi[ệe]u(?:\s+v[ăa]n\s+b[ảa]n)?)?\s*[:：.]?\s*" +
+        @"(?<digits>" + Digit + @"(?: *" + Digit + @"){0,6})(?<suffix>(?:\s*[/\-‐‑–—−]\s*[\p{L}\d.]{1,24}){0,6})(?=\s|[,;|)]|$)");
     private static readonly Regex Date = Pattern(
-        @"(?:ngày(?:\s+ban\s+hành)?\s*[:：]?\s*)?(?<day>\d{1,2})(?:\s*tháng\s*|\s*[/.-]\s*)(?<month>\d{1,2})(?:\s*năm\s*|\s*[/.-]\s*)(?<year>(?:19|20)\d{2})\b");
+        @"(?<![\p{L}\d/.-])(?<label>ng[àaá]y(?:\s+ban\s+h[àa]nh)?\s*[:：]?\s*)?" +
+        @"(?<day>" + Pair + @")\s*(?:th[áaàả]ng|[/.-])\s*(?<month>" + Pair + @")\s*(?:n[ăa]m|[/.-])\s*" +
+        @"(?<year>[12](?: *" + Digit + @"){3})\b");
+    private static readonly Regex Reference = Pattern(
+        @"\b(?:v\s*/\s*v|về việc|căn cứ|theo|thực hiện|công văn|quyết định|kế hoạch|thông báo|nghị quyết|giấy mời|báo cáo|văn bản|họp|hạn|thời gian|ngày ký|(?:vào|đến|trước|từ)\s*$)\b");
     private static readonly Regex Body = Pattern(
         @"^(?:kính\s+(?:gửi|mời)|căn\s+cứ|thực\s+hiện\s+(?:công văn|kế hoạch|chỉ đạo|thông báo|quyết định)\s+số|theo\s+(?:công văn|đề nghị)|thời gian|địa điểm|thành phần|chủ trì|nơi nhận|hạn (?:hoàn thành|xử lý)|người phụ trách|ghi chú\s*[:：]|điều\s+1|[IVX\d]+[.)]\s|[–_*=-]{3,}|quyết định\s*[:：])");
     private static readonly Regex Divider = Pattern(@"^[-–—_*=]{3,}$");
@@ -88,52 +93,67 @@ internal sealed record TaskDocument(string Title, string Code, DateOnly? Issued,
     {
         // Word tables and PDFs can split labels and values across lines.
         input = Regex.Replace(input, @"(?im)^((?:số(?: văn bản)?|ngày ban hành|trích yếu|nội dung công việc)\s*[:：])\s*\r?\n\s*", "$1 ");
-        var lines = input.Normalize().Replace('\u00ad', '-').Replace('\u200b', ' ')
+        var lines = input.Normalize().Replace('\ufeff', ' ').Replace('\u200c', ' ').Replace('\u200d', ' ').Replace('\u00ad', '-').Replace('\u200b', ' ')
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Select(line => Regex.Replace(line, @"\s+", " ").Trim()).Where(line => line.Length > 0).Take(45).ToArray();
-        string code = "";
-        DateOnly? issued = null;
         var heading = new List<string>();
-        foreach (var original in lines.Take(25))
+        foreach (var line in lines.Take(25))
         {
-            var line = original;
             if (Divider.IsMatch(line))
             {
                 if (heading.Any(s => Subject.IsMatch(s) || Kind.IsMatch(s))) heading.Add(line);
                 continue;
             }
             if (Body.IsMatch(line)) break;
-            var number = Number.Match(line);
-            if (number.Success)
-            {
-                if (code.Length == 0)
-                {
-                    code = number.Groups["id"].Value.Replace(" ", "").Replace('–', '-').Replace('—', '-').TrimEnd('.');
-                    code = Regex.Replace(code, @"^[\dOo]+", match => match.Value.ToUpperInvariant().Replace('O', '0'));
-                }
-                line = line[number.Length..].Trim();
-            }
-
-            // Accept a standalone date, a place/date line, or a date beside
-            // the issuing number. Never substitute a deadline or meeting date.
-            var date = Date.Match(line);
-            if (date.Success)
-            {
-                var prefix = line[..date.Index].Trim();
-                bool place = prefix.Length < 65 && prefix.EndsWith(',') && !Subject.IsMatch(prefix) &&
-                    !Regex.IsMatch(prefix, @"\d|(?:vào|đến|trước|từ|hạn)\b", RegexOptions.IgnoreCase);
-                if (prefix.Length == 0 || place || prefix.Equals("ban hành", StringComparison.OrdinalIgnoreCase))
-                {
-                    issued ??= WorkbookData.ParseDate($"{date.Groups["day"]}/{date.Groups["month"]}/{date.Groups["year"]}");
-                    line = line[(date.Index + date.Length)..].Trim(' ', '.', ',', '–', '-');
-                }
-            }
-            if (line.Length == 0) continue;
             heading.Add(line);
         }
 
-        var title = FindSubject(heading, lines);
+        var header = string.Join('\n', heading);
+        var (code, issued) = ExtractIssueDetails(ref header);
+        var title = FindSubject(header.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(), lines);
         return new(title, code, issued);
+    }
+
+    private static string Digits(string text) => text.Replace(" ", "").Replace('O', '0').Replace('o', '0')
+        .Replace('I', '1').Replace('i', '1').Replace('l', '1').Replace('L', '1');
+
+    private static string LinePrefix(string header, int index) =>
+        index == 0 ? "" : header[(header.LastIndexOf('\n', index - 1) + 1)..index];
+
+    private static (string, DateOnly?) ExtractIssueDetails(ref string header)
+    {
+        string code = "";
+        DateOnly? issued = null;
+        foreach (Match number in Number.Matches(header))
+        {
+            var prefix = LinePrefix(header, number.Index).Trim(' ', '|', '*');
+            var digits = number.Groups["digits"].Value;
+            if (!digits.Any(char.IsAsciiDigit) || Subject.IsMatch(prefix) || Reference.IsMatch(prefix)) continue;
+            var suffix = Regex.Replace(number.Groups["suffix"].Value, @"\s+", "").TrimEnd('.');
+            if (prefix.Length > 0 && suffix.Length == 0 && !number.Value.Contains(':') && !number.Value.Contains('：')) continue;
+            code = Digits(digits) + Regex.Replace(suffix, "[‐‑–—−]", "-");
+            header = header.Remove(number.Index, number.Length);
+            break;
+        }
+
+        foreach (Match date in Date.Matches(header))
+        {
+            var prefix = LinePrefix(header, date.Index);
+            var place = prefix.Trim(' ', '|', '*', ',', '.', '-', '–');
+            // A date from the subject, a citation or a deadline is not the issue date.
+            if (place.Length == 0 && !date.Groups["label"].Value.Contains("ban", StringComparison.OrdinalIgnoreCase) &&
+                header[..date.Index].Split('\n').Any(line => Subject.IsMatch(line.Trim()))) continue;
+            if (place.Length > 80 || Subject.IsMatch(place) || Reference.IsMatch(place) ||
+                (place.Length > 0 && !date.Groups["label"].Success && !prefix.TrimEnd().EndsWith(',') &&
+                 !place.Equals("ban hành", StringComparison.OrdinalIgnoreCase))) continue;
+            string Part(string name) => Digits(date.Groups[name].Value);
+            var year = Part("year");
+            if (year[0..2] is not ("19" or "20")) continue;
+            issued = WorkbookData.ParseDate($"{Part("day")}/{Part("month")}/{year}");
+            header = header.Remove(date.Index - prefix.Length, prefix.Length + date.Length);
+            break;
+        }
+        return (code, issued);
     }
 
     private static string FindSubject(List<string> heading, string[] lines)

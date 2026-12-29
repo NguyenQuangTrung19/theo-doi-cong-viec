@@ -1,5 +1,6 @@
 using DocumentFormat.OpenXml.Packaging;
 using PdfSharp.Drawing;
+using PdfSharp.Pdf;
 using System;
 using System.Globalization;
 using System.IO;
@@ -33,14 +34,79 @@ internal static partial class Verification
         Require(TaskDocument.Parse("Số văn bản: 12/2026/QĐ-UBND\nNgày ban hành: 15/12/2026\nNội dung công việc: Kiểm tra\nThời gian: 20/12/2026") ==
             new TaskDocument("Kiểm tra", "12/2026/QĐ-UBND", expected.Issued), "explicit labels and numeric issue date");
 
+        Require(TaskDocument.Parse("ĐẢNG ỦY XÃ | S ố : 1 2 5 ‑ CV /\nĐU\nHòa Hội ngày 1 5\ntháng 12 năm 2 0 2 6\n" + lines[3]) == expected,
+            "read a broken number and a multiline date without a comma");
+        Require(TaskDocument.Parse("Hoa Hoi ngay 15 thang I2 nam 2O26  |  So: 125-CV/ĐU\n" + lines[3]) == expected,
+            "recover OCR digits and reversed columns");
+        Require(TaskDocument.Parse("Số:    -CV/ĐU\nHòa Hội, ngày   tháng 12 năm 2026\nV/v thực hiện Công văn số 90/VP ngày 01/11/2025\nKính gửi: A") ==
+            new TaskDocument("Thực hiện Công văn số 90/VP ngày 01/11/2025", "", null), "do not fill blank fields from the subject");
+
+        Require(TaskDocument.Parse("V/v tổ chức hội nghị\nngày 15 tháng 12 năm 2026\nKính gửi: A") ==
+            new TaskDocument("Tổ chức hội nghị ngày 15 tháng 12 năm 2026", "", null), "keep a wrapped meeting date in the title");
+
+        var stamped = Path.Combine(output, "test-stamped.pdf");
+        using (var pdf = new PdfSharp.Pdf.PdfDocument())
+        {
+            var page = pdf.AddPage();
+            using (var graphics = XGraphics.FromPdfPage(page))
+            {
+                var font = new XFont("Times New Roman", 14);
+                void Draw(string text, double x, double y) => graphics.DrawString(text, font, XBrushes.Black, x, y);
+                Draw("Số", 65, 95);
+                Draw("-CV/ĐU", 119, 95);
+                Draw("Hòa Hội, ngày", 275, 95);
+                Draw("tháng", 384, 95);
+                Draw("năm 2026", 446, 95);
+                Draw(lines[3], 65, 130);
+                Draw(lines[4], 65, 175);
+                Draw("12", 425, 93);
+            }
+            // Signing tools can add the issue number and day as independent
+            // signature appearances, leaving empty spaces in the text layer.
+            var fontResource = new PdfDictionary(pdf);
+            fontResource.Elements.SetName("/Type", "/Font");
+            fontResource.Elements.SetName("/Subtype", "/Type1");
+            fontResource.Elements.SetName("/BaseFont", "/Helvetica");
+            var fonts = new PdfDictionary(pdf);
+            fonts.Elements["/F1"] = fontResource;
+            var annotations = new PdfArray(pdf);
+            void Stamp(string digits, double x)
+            {
+                var appearance = new PdfDictionary(pdf);
+                appearance.Elements.SetName("/Type", "/XObject");
+                appearance.Elements.SetName("/Subtype", "/Form");
+                appearance.Elements["/BBox"] = new PdfRectangle(new XRect(0, 0, 26, 18));
+                var resources = new PdfDictionary(pdf);
+                resources.Elements["/Font"] = fonts;
+                appearance.Elements["/Resources"] = resources;
+                appearance.CreateStream(System.Text.Encoding.ASCII.GetBytes($"BT /F1 14 Tf 0 3 Td ({digits}) Tj ET"));
+                pdf.Internals.AddObject(appearance);
+                var ap = new PdfDictionary(pdf);
+                ap.Elements["/N"] = appearance.Reference!;
+                var widget = new PdfDictionary(pdf);
+                widget.Elements.SetName("/Subtype", "/Widget");
+                widget.Elements.SetName("/FT", "/Sig");
+                widget.Elements["/Rect"] = new PdfRectangle(new XRect(x, page.Height.Point - 95, 26, 18));
+                widget.Elements["/AP"] = ap;
+                pdf.Internals.AddObject(widget);
+                annotations.Elements.Add(widget.Reference!);
+            }
+            Stamp("125", 91);
+            Stamp("15", 363);
+            page.Elements["/Annots"] = annotations;
+            pdf.Save(stamped);
+        }
+        var stampedFields = TaskDocument.Read(stamped);
+        Require(stampedFields == expected, $"reassemble overlaid digits by position: {stampedFields}");
+
         var docx = Path.Combine(output, "Cong-van-125.docx");
         using (var doc = WordprocessingDocument.Create(docx, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
         {
             var main = doc.AddMainDocumentPart();
             var header = main.AddNewPart<HeaderPart>();
             static W.Paragraph Paragraph(string text) => new(new W.Run(new W.Text(text)));
-            header.Header = new W.Header(new W.Table(new W.TableRow(new W.TableCell(Paragraph(lines[1])),
-                new W.TableCell(Paragraph(dateLine)))));
+            header.Header = new W.Header(new W.Table(new W.TableRow(new W.TableCell(Paragraph("Số, ký hiệu:"), Paragraph("125 – CV/"), Paragraph("ĐU")),
+                new W.TableCell(Paragraph("Hòa Hội ngày 15 tháng"), Paragraph("12 năm 2026")))));
             main.Document = new W.Document(new W.Body(new W.Paragraph(new W.Run(new W.Text("V/v triển khai ")),
                 new W.Run(new W.Text("kế hoạch kiểm tra"))), Paragraph(lines[4]), Paragraph(lines[5]),
                 new W.SectionProperties(new W.HeaderReference { Id = main.GetIdOfPart(header), Type = W.HeaderFooterValues.Default })));
@@ -53,6 +119,11 @@ internal static partial class Verification
             var result = TaskDocument.Read(path);
             Require(result == expected with { UsedOcr = scan }, $"read PDF (scan={scan}): {result}");
         }
+
+        var twoColumns = Path.Combine(output, "test-columns.pdf");
+        WriteTestLetterPdf(twoColumns, lines, true, true);
+        var columns = TaskDocument.Read(twoColumns);
+        Require(columns == expected with { UsedOcr = true }, $"scan a two-column letterhead: {columns}");
 
         var store = new WorkStore(Path.Combine(output, $"documents-{Guid.NewGuid():N}.db"));
         store.Initialize();
@@ -96,7 +167,7 @@ internal static partial class Verification
         editor.Close();
     }
 
-    private static void WriteTestLetterPdf(string path, string[] lines, bool scan)
+    private static void WriteTestLetterPdf(string path, string[] lines, bool scan, bool twoColumns = false)
     {
         using var document = new PdfSharp.Pdf.PdfDocument();
         var page = document.AddPage();
@@ -115,9 +186,15 @@ internal static partial class Verification
                 using (var context = visual.RenderOpen())
                 {
                     context.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1800, 2400));
+                    void Draw(string text, int x, int row) =>
+                        context.DrawText(new FormattedText(text, CultureInfo.GetCultureInfo("vi-VN"), FlowDirection.LeftToRight,
+                            new Typeface("Times New Roman"), 52, Brushes.Black, 1), new Point(x, 140 + 85 * row));
+                    if (twoColumns) Draw("ĐẢNG CỘNG SẢN VIỆT NAM", 910, 0);
                     for (var i = 0; i < lines.Length; i++)
-                        context.DrawText(new FormattedText(lines[i], CultureInfo.GetCultureInfo("vi-VN"), FlowDirection.LeftToRight,
-                            new Typeface("Times New Roman"), 52, Brushes.Black, 1), new Point(140, 140 + 85 * i));
+                    {
+                        if (twoColumns && i == 2) Draw(lines[i], 880, 1);
+                        else Draw(lines[i], 140, i);
+                    }
                 }
                 var bitmap = new RenderTargetBitmap(1800, 2400, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(visual);

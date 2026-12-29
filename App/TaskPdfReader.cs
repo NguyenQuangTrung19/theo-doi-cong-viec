@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace DangUy;
 
@@ -25,14 +28,21 @@ internal static class TaskPdfReader
                     throw new InvalidDataException(FPDF_GetLastError() == 4 ? "PDF có mật khẩu. Hãy chọn bản không khóa." : "Không mở được tệp PDF.");
                 page = FPDF_LoadPage(document, 0);
                 if (page == 0) throw new InvalidDataException("Không đọc được trang đầu của PDF.");
-                var fields = TaskDocument.Parse(ReadText(page));
+                // Include the appearance of form fields and stamps in our in-memory
+                // copy only. Reload so the new page objects are visible to PDFium.
+                if (FPDFPage_GetAnnotCount(page) > 0 && FPDFPage_Flatten(page, 0) == 1)
+                {
+                    FPDF_ClosePage(page);
+                    page = FPDF_LoadPage(document, 0);
+                    if (page == 0) throw new InvalidDataException("Không đọc được trang đầu sau khi ghép chữ ký số.");
+                }
+                var fields = ReadText(page);
                 if (fields.Complete) return fields;
 
                 // Scans and signed PDFs sometimes have only a partial text layer.
                 try
                 {
-                    var scan = TaskDocument.Parse(Recognize(page));
-                    return fields.WithFallback(scan);
+                    return Recognize(page, fields);
                 }
                 catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or InvalidDataException)
                 {
@@ -50,22 +60,66 @@ internal static class TaskPdfReader
         }
     }
 
-    private static string ReadText(nint page)
+    private static TaskDocument ReadText(nint page)
     {
         var text = FPDFText_LoadPage(page);
-        if (text == 0) return "";
+        if (text == 0) return new("", "", null);
         try
         {
             var count = Math.Min(32000, FPDFText_CountChars(text));
-            if (count <= 0) return "";
+            if (count <= 0) return new("", "", null);
             var buffer = new ushort[count + 1];
             int length = FPDFText_GetText(text, 0, count, buffer);
-            return length <= 1 ? "" : new string(MemoryMarshal.Cast<ushort, char>(buffer.AsSpan(0, length - 1)));
+            var fields = TaskDocument.Parse(length <= 1 ? "" : new string(MemoryMarshal.Cast<ushort, char>(buffer.AsSpan(0, length - 1))));
+            if (fields.Code.Length > 0 && fields.Issued.HasValue) return fields;
+
+            // Signed documents can append the number, day and month after all
+            // the body text. Recover their positions without reordering the title.
+            var layout = TaskDocument.Parse(ReadHeaderRows(text, count, FPDF_GetPageHeightF(page)));
+            return fields with
+            {
+                Code = fields.Code.Length == 0 ? layout.Code : fields.Code,
+                Issued = fields.Issued ?? layout.Issued
+            };
         }
         finally { FPDFText_ClosePage(text); }
     }
 
-    private static string Recognize(nint page)
+    private readonly record struct Glyph(char Value, double X, double Y, double Right);
+
+    private static string ReadHeaderRows(nint text, int count, double height)
+    {
+        var glyphs = new List<Glyph>();
+        for (int i = 0; i < count; i++)
+        {
+            uint value = FPDFText_GetUnicode(text, i);
+            if (value is < 33 or > 0xffff || char.IsSurrogate((char)value) ||
+                FPDFText_GetCharOrigin(text, i, out var x, out var y) == 0 || y < height * .58 ||
+                FPDFText_GetCharBox(text, i, out _, out var right, out _, out _) == 0) continue;
+            glyphs.Add(new Glyph((char)value, x, y, right));
+        }
+
+        var rows = new StringBuilder();
+        glyphs.Sort((a, b) => b.Y.CompareTo(a.Y));
+        for (int start = 0; start < glyphs.Count;)
+        {
+            int end = start + 1;
+            // A stamped digit's baseline is often a few points above the text.
+            while (end < glyphs.Count && glyphs[start].Y - glyphs[end].Y < 6) end++;
+            double previous = double.PositiveInfinity;
+            foreach (var glyph in glyphs.GetRange(start, end - start).OrderBy(g => g.X))
+            {
+                if (glyph.X - previous > 2) rows.Append(' ');
+                rows.Append(glyph.Value);
+                previous = glyph.Right;
+            }
+            rows.AppendLine();
+            start = end;
+        }
+        return rows.ToString();
+    }
+
+    private static TaskDocument Recognize(nint page, TaskDocument fields)
     {
         double w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
         if (!(w > 0 && h > 0 && double.IsFinite(w + h))) throw new InvalidDataException("Kích thước trang không hợp lệ.");
@@ -90,11 +144,25 @@ internal static class TaskPdfReader
                     throw new InvalidDataException("Không nạp được dữ liệu tiếng Việt.");
                 TessBaseAPISetImage(engine, FPDFBitmap_GetBuffer(bitmap), width, height, 4, FPDFBitmap_GetStride(bitmap));
                 TessBaseAPISetSourceResolution(engine, Math.Clamp((int)(scale * 72), 70, 300));
-                TessBaseAPISetPageSegMode(engine, 3); // Automatic layout, including two-column letterheads.
-                var text = TessBaseAPIGetUTF8Text(engine);
-                if (text == 0) return "";
-                try { return Marshal.PtrToStringUTF8(text) ?? ""; }
-                finally { TessDeleteText(text); }
+                TaskDocument Scan(int mode, int left, int right, int bottom)
+                {
+                    TessBaseAPISetRectangle(engine, left, 0, right - left, bottom);
+                    TessBaseAPISetPageSegMode(engine, mode);
+                    var text = TessBaseAPIGetUTF8Text(engine);
+                    if (text == 0) return new("", "", null);
+                    try { return TaskDocument.Parse(Marshal.PtrToStringUTF8(text) ?? ""); }
+                    finally { TessDeleteText(text); }
+                }
+
+                // Automatic layout can discard short lines in either column.
+                // Retry just the missing fields as individual blocks.
+                var result = fields.WithFallback(Scan(3, 0, width, height));
+                int bottom = Math.Max(1, (int)(height * .36));
+                if (result.Code.Length == 0)
+                    result = result with { Code = Scan(6, 0, (int)Math.Ceiling(width * .52), bottom).Code };
+                if (!result.Issued.HasValue)
+                    result = result with { Issued = Scan(6, (int)(width * .40), width, bottom).Issued };
+                return result with { UsedOcr = result != fields };
             }
             finally { TessBaseAPIDelete(engine); }
         }
@@ -110,6 +178,11 @@ internal static class TaskPdfReader
     [DllImport(Pdf)] private static extern void FPDF_CloseDocument(nint document);
     [DllImport(Pdf)] private static extern nint FPDF_LoadPage(nint document, int index);
     [DllImport(Pdf)] private static extern void FPDF_ClosePage(nint page);
+    [DllImport(Pdf)] private static extern int FPDFPage_GetAnnotCount(nint page);
+    [DllImport(Pdf)] private static extern int FPDFPage_Flatten(nint page, int flag);
+    [DllImport(Pdf)] private static extern uint FPDFText_GetUnicode(nint text, int index);
+    [DllImport(Pdf)] private static extern int FPDFText_GetCharOrigin(nint text, int index, out double x, out double y);
+    [DllImport(Pdf)] private static extern int FPDFText_GetCharBox(nint text, int index, out double left, out double right, out double bottom, out double top);
     [DllImport(Pdf)] private static extern nint FPDFText_LoadPage(nint page);
     [DllImport(Pdf)] private static extern int FPDFText_CountChars(nint text);
     [DllImport(Pdf)] private static extern int FPDFText_GetText(nint text, int start, int count, [Out] ushort[] buffer);
@@ -128,6 +201,7 @@ internal static class TaskPdfReader
         nint configs, int count, nint variables, nint values, int size, int nonDebug);
     [DllImport(Ocr)] private static extern void TessBaseAPISetImage(nint engine, nint buffer, int w, int h, int channels, int stride);
     [DllImport(Ocr)] private static extern void TessBaseAPISetSourceResolution(nint engine, int dpi);
+    [DllImport(Ocr)] private static extern void TessBaseAPISetRectangle(nint engine, int left, int top, int width, int height);
     [DllImport(Ocr)] private static extern void TessBaseAPISetPageSegMode(nint engine, int mode);
     [DllImport(Ocr)] private static extern nint TessBaseAPIGetUTF8Text(nint engine);
     [DllImport(Ocr)] private static extern void TessDeleteText(nint text);
