@@ -1,0 +1,31 @@
+name: Phát hành ứng dụng Windows
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Đóng gói và kiểm tra phiên bản
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content App/DangUy.csproj -Raw)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Version does not match tag' }
+          ./Build-Release.ps1
+      - name: Đăng bản phát hành
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content App/DangUy.csproj -Raw)).Project.PropertyGroup.Version
+          $folder = "release/packages/$version"
+          gh release create "v$version" "$folder/TheoDoiCongViec.exe" "$folder/update.json" --title "Theo dõi công việc $version" --generate-notes --target $env:GITHUB_SHA --latest
