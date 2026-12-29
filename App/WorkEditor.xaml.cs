@@ -32,12 +32,15 @@ public partial class WorkEditor : Window
         this.progressOnly = progressOnly;
         draft = item ?? new WorkItem { Issued = WorkItem.Today };
         InitializeComponent();
+        ReadDocumentButton.Visibility = progressOnly || readOnly ? Visibility.Collapsed : Visibility.Visible;
+        defaultIssueDate = item is null;
         DeleteButton.Visibility = delete is null ? Visibility.Collapsed : Visibility.Visible;
         Title = EditorHeading.Text = item is null ? "Thêm nhiệm vụ" : "Chi tiết nhiệm vụ";
         SourceText.Text = draft.SourceLabel;
         TitleBox.Text = draft.Title;
         CodeBox.Text = draft.Code;
         IssuedBox.Text = WorkItem.Format(draft.Issued);
+        IssuedBox.TextChanged += (_, _) => defaultIssueDate = false;
         catalog.Populate(SelectionList.WorkCategory, CategoryBox, CategorySuggestions, draft.Category);
         catalog.Populate(SelectionList.WorkScope, ScopeBox, ScopeSuggestions, item?.ScopeChoice ?? scope);
         catalog.Populate(SelectionList.WorkOrigin, OriginBox, OriginSuggestions, item?.OriginLabel ?? origin);
@@ -162,7 +165,7 @@ public partial class WorkEditor : Window
 
     private async void Save(object sender, RoutedEventArgs e)
     {
-        if (!ReadDate(DoneBox, "Ngày hoàn thành", out var done)) return;
+        if (readingDocument || !ReadDate(DoneBox, "Ngày hoàn thành", out var done)) return;
         var progress = new WorkProgress(draft.Id, done, DueNoteBox.Text.Trim(), ResultBox.Text.Trim(), DescriptionBox.Text.Trim());
         var result = progress.Apply(draft);
         if (progressOnly)

@@ -14,10 +14,10 @@ public partial class DateFilterDialog : Window
 
     internal DateFilter? Result { get; private set; }
 
-    internal DateFilterDialog(bool petitions, DateFilter? current)
+    internal DateFilterDialog(bool petitions, DateFilter? current, bool issuedOnly = false)
     {
         InitializeComponent();
-        var fields = petitions ? new[] { DateField.Received, DateField.Due, DateField.Completed } : new[] { DateField.Due, DateField.Issued, DateField.Completed };
+        var fields = issuedOnly ? new[] { DateField.Issued } : petitions ? new[] { DateField.Received, DateField.Due, DateField.Completed } : new[] { DateField.Due, DateField.Issued, DateField.Completed };
         var choices = fields.Select(field => new FieldChoice(field, DateFilter.FieldLabel(field, petitions))).ToArray();
         FieldBox.ItemsSource = choices;
         FieldBox.SelectedItem = choices.FirstOrDefault(choice => choice.Field == current?.Field) ?? choices[0];

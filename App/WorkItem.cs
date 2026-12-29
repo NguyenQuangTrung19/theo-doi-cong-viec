@@ -11,7 +11,7 @@ internal enum WorkOrigin { Unassigned, CityPartyCommittee, Commune }
 internal enum WorkState { Active, Paused, Cancelled }
 internal enum DeadlineState { Overdue, Today, Urgent, Soon, Later, Unscheduled, Completed, Paused, Cancelled }
 
-internal sealed record WorkItem
+internal sealed record WorkItem : IRegisterEntry
 {
     private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
     private static readonly TimeZoneInfo LocalZone = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");

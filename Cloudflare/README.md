@@ -18,12 +18,12 @@ Khi cập nhật một Worker từ bản cũ, chạy lại `npm.cmd run deploy` 
 
 ## Kết nối các máy Windows
 
-1. Cài và mở bản 1.11.0 trên máy đang có dữ liệu gốc.
+1. Cài và mở bản 1.12.0 trở lên trên máy đang có dữ liệu gốc.
 2. Vào **Dữ liệu → Cấu hình kết nối → Kết nối qua Cloudflare**, chọn **Thiết lập bằng mã Admin Cloudflare**, dán mã Admin và bấm **Áp dụng**.
-3. Khi kho dùng chung còn trống, bấm **Chuyển dữ liệu từ máy này** để sao chép nhiệm vụ, đơn thư, lịch sử và các lựa chọn đang lưu. Máy chủ chỉ nhận lần sao chép đầu tiên.
+3. Khi kho dùng chung còn trống, bấm **Chuyển dữ liệu từ máy này** để sao chép nhiệm vụ, đơn thư, nội dung trình, lịch sử và các lựa chọn đang lưu. Máy chủ chỉ nhận lần sao chép đầu tiên.
 4. Admin vào **Dữ liệu → Quản lý người dùng → Thêm người dùng** và gửi địa chỉ Cloudflare trong mục này cùng thông tin tài khoản. Trên các máy còn lại, bấm **Đăng nhập**, chọn **Kết nối qua Cloudflare**, nhập địa chỉ và tài khoản. Bấm **Làm mới dữ liệu** để tải ngay các thay đổi đã lưu và nhận quyền mới.
 
-Để lấy bản sao dữ liệu dùng chung, Admin bấm **Dữ liệu → Tạo bản sao lưu** trên một máy đã kết nối. Ứng dụng tải phiên bản hiện tại rồi lưu tệp SQLite trên máy bạn.
+Từ bản 1.14.0, Admin bấm **Dữ liệu → Tải bản sao lưu** trên máy đã kết nối để lưu bộ dữ liệu hiện tại thành tệp SQLite. Dùng **Nhập bản sao lưu** để thay dữ liệu dùng chung sau khi kiểm tra số bản ghi. Ứng dụng lưu bản dự phòng trên máy trước khi thay, giữ nguyên tài khoản và quyền truy cập. Nếu phiên bản trên máy chủ vừa thay đổi, thao tác nhập sẽ dừng.
 
 ## Dữ liệu và hạn mức
 

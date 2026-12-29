@@ -38,6 +38,23 @@ internal static partial class Verification
             Require(first.Store.Load().Single() == task && second.Store.LoadPetitions().Single().Id == petition.Id &&
                 first.Local.Load().Count == 0, "both devices see the original host database");
 
+            var submission = new Submission { Content = "Nội dung trình dùng chung", StandingResult = "Đã họp" };
+            first.Store.SaveSubmission(submission, null);
+            await second.Remote!.RefreshAsync();
+            Require(second.Store.LoadSubmissions().Single() == submission, "submissions reach the other client");
+            var changed = submission with { Status = "Đã duyệt" };
+            second.Store.SaveSubmission(changed, submission);
+            await ExpectSharingFailure(() => Task.Run(() => first.Store.DeleteSubmissions([submission])), "đã được thay đổi");
+            Require(second.Store.DeleteSubmissions([changed]) == 1 && second.Store.HasDeletedSubmissions() &&
+                second.Store.UndoSubmissionDeletion() == 1, "remote submission delete and undo");
+
+            var backup = await second.Remote.ExportBackupAsync();
+            first.Store.DeleteSubmissions([changed]);
+            var current = await second.Remote.ExportBackupAsync();
+            await second.Remote.RestoreBackupAsync(backup, current.Revision);
+            Require(second.Store.LoadSubmissions().Single() == changed && host.Local.LoadSubmissions().Single() == changed,
+                "admin can download and restore a VPN backup");
+
             var edited = task with { Title = "Cập nhật trên máy thứ nhất" };
             first.Store.Save(edited, task);
             first.Store.Save(edited, task);
@@ -80,6 +97,10 @@ internal static partial class Verification
             await ExpectSharingFailure(() => specialist.PromoteMemberAsync(member.Id), SharedAccess.Denied);
             await ExpectSharingFailure(() => Task.Run(() => specialist.Save(new WorkItem { Title = "Thêm" }, null)), SharedAccess.Denied);
             await ExpectSharingFailure(() => Task.Run(() => specialist.DeleteWork([another])), SharedAccess.Denied);
+            await ExpectSharingFailure(() => specialist.ExportBackupAsync(), SharedAccess.Denied);
+            await ExpectSharingFailure(() => specialist.RestoreBackupAsync(backup, current.Revision), SharedAccess.Denied);
+            Require(specialist.LoadSubmissions().Single() == changed, "specialists can view submissions");
+            await ExpectSharingFailure(() => Task.Run(() => specialist.SaveSubmission(submission, changed)), SharedAccess.Denied);
             await ExpectSharingFailure(() => Task.Run(() => specialist.SavePetition(petition, petition)), SharedAccess.Denied);
             await ExpectSharingFailure(() => Task.Run(() => specialist.Save(another with { Title = "Đổi tên" }, another)), SharedAccess.Denied);
             var progress = another with { Completed = WorkItem.Today, DueNote = "Hạn", Result = "Kết quả", Description = "Yêu cầu và ghi chú" };
@@ -133,7 +154,7 @@ internal static partial class Verification
             }));
             window.SharingSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(client.Remote?.HasSnapshot == true && window.SourceStatus.Text == "Dữ liệu dùng chung" &&
-                window.WorkGrid.Items.Count == 1 && !window.BackupCard.IsVisible && window.RefreshSharedButton.IsVisible,
+                window.WorkGrid.Items.Count == 1 && window.BackupCard.IsVisible && window.RefreshSharedButton.IsVisible,
                 "a user can join the shared database through the Data page");
             CaptureWindow(window, Path.Combine(output, "sharing-connected.png"));
 
@@ -180,8 +201,8 @@ internal static partial class Verification
                 dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }));
             window.PetitionDatesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var workReport = window.CreateStatisticsReport(false, null);
-            var petitionReport = window.CreateStatisticsReport(true, null);
+            var workReport = window.CreateStatisticsReport(ReportKind.Work, null);
+            var petitionReport = window.CreateStatisticsReport(ReportKind.Petitions, null);
             Require(window.WorkGrid.Items.Count == 1 && window.PetitionGrid.Items.Count == 1 &&
                 workReport.Entries.Length == 1 && workReport.Selection.Contains("Nhóm phối hợp mới") && workReport.Selection.Contains("Đã đối chiếu") &&
                 petitionReport.Entries.Length == 1 && petitionReport.Selection.Contains("Phân loại mới") && petitionReport.Selection.Contains("Đã thông báo kết quả") &&
@@ -239,18 +260,20 @@ internal static partial class Verification
             hostWindow.Close();
             Require(specialistEndpoint is not null, "member management supplies a valid server address");
             Task.Run(() => client.SignInAsync(specialistEndpoint!, "chuyen-vien-ui", TestAccountPassword)).GetAwaiter().GetResult();
+            host.Local.SaveSubmission(new Submission { Content = "Trình kế hoạch", StandingResult = "Đang xem xét" }, null);
+            Task.Run(() => client.Remote!.RefreshAsync()).GetAwaiter().GetResult();
             var specialistWindow = new MainWindow(client.Local, verification: true, sharing: client)
                 { WindowState = WindowState.Normal, Width = 1200, Height = 780 };
             specialistWindow.Show();
             specialistWindow.TasksNav.IsChecked = true;
-            Require(!specialistWindow.NewButton.IsVisible && !specialistWindow.WorkDeleteButton.IsVisible &&
+            Require(!specialistWindow.NewButton.IsVisible && !specialistWindow.WorkDeleteButton.IsVisible && !specialistWindow.TaskDocumentButton.IsVisible &&
                 specialistWindow.SharingRoleText.Text == "chuyen-vien-ui · Vai trò: Chuyên viên" && specialistWindow.ManageMembersButton.Visibility == Visibility.Collapsed,
                 "the specialist window hides write and member management actions reserved for admins");
             specialistWindow.WorkGrid.SelectedIndex = 0;
             specialistWindow.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 var editor = specialistWindow.OwnedWindows.OfType<WorkEditor>().Single();
-                Require(editor.TitleBox.IsReadOnly && editor.DueBox.IsReadOnly && editor.DoneNoteBox.IsReadOnly && !editor.StateBox.IsEnabled &&
+                Require(!editor.ReadDocumentButton.IsVisible && editor.TitleBox.IsReadOnly && editor.DueBox.IsReadOnly && editor.DoneNoteBox.IsReadOnly && !editor.StateBox.IsEnabled &&
                     !editor.DoneBox.IsReadOnly && !editor.DueNoteBox.IsReadOnly && !editor.ResultBox.IsReadOnly && !editor.DescriptionBox.IsReadOnly &&
                     editor.SaveButton.IsVisible && !editor.DeleteButton.IsVisible, "the specialist work editor exposes only the requested fields");
                 editor.Close();
@@ -267,6 +290,18 @@ internal static partial class Verification
                 editor.Close();
             }));
             specialistWindow.PetitionOpenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            specialistWindow.SubmissionsNav.IsChecked = true;
+            Require(!specialistWindow.NewButton.IsVisible && !specialistWindow.SubmissionImportButton.IsVisible &&
+                !specialistWindow.SubmissionDeleteButton.IsVisible, "specialists have no submission write actions");
+            specialistWindow.SubmissionGrid.SelectedIndex = 0;
+            specialistWindow.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var editor = specialistWindow.OwnedWindows.OfType<SubmissionEditor>().Single();
+                Require(editor.ContentBox.IsReadOnly && editor.StandingBox.IsReadOnly && !editor.AgencyBox.IsEnabled &&
+                    !editor.SaveButton.IsVisible && !editor.DeleteButton.IsVisible, "specialists can only read submissions");
+                editor.Close();
+            }));
+            specialistWindow.SubmissionOpenButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             specialistWindow.DataNav.IsChecked = true;
             specialistWindow.SignOutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(client.Remote is null && client.Client is null && client.LastServer == specialistEndpoint &&

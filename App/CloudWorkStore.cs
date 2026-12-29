@@ -72,24 +72,30 @@ internal sealed class CloudWorkStore : ISharedWorkStore
 
     public IReadOnlyList<WorkItem> Load() => snapshot.Work;
     public IReadOnlyList<Petition> LoadPetitions() => snapshot.Petitions;
+    public IReadOnlyList<Submission> LoadSubmissions() => snapshot.Submissions;
     public bool HasDeletedWork() => snapshot.UndoWork;
     public bool HasDeletedPetitions() => snapshot.UndoPetitions;
+    public bool HasDeletedSubmissions() => snapshot.UndoSubmissions;
     public string? GetSetting(string key) => snapshot.Options.GetValueOrDefault(key);
 
     public IReadOnlyList<string> History(string itemId) => InSessionAsync(() =>
         Task.FromResult(HasSnapshot ? replica.History(itemId) : Array.Empty<string>())).GetAwaiter().GetResult();
     public int Import(IEnumerable<WorkItem> items) => Change(store => store.Import(items));
     public int ImportPetitions(IEnumerable<Petition> items) => Change(store => store.ImportPetitions(items));
+    public int ImportSubmissions(IEnumerable<Submission> items) => Change(store => store.ImportSubmissions(items));
     public void Save(WorkItem item, WorkItem? previous)
     {
         if (Role == ShareRole.Specialist) SaveProgress(WorkProgress.Restrict(item, previous), previous!).GetAwaiter().GetResult();
         else Change(store => store.Save(item, previous));
     }
     public void SavePetition(Petition item, Petition? previous) => Change(store => store.SavePetition(item, previous));
+    public void SaveSubmission(Submission item, Submission? previous) => Change(store => store.SaveSubmission(item, previous));
     public int DeleteWork(IReadOnlyList<WorkItem> items) => Change(store => store.DeleteWork(items));
     public int DeletePetitions(IReadOnlyList<Petition> items) => Change(store => store.DeletePetitions(items));
+    public int DeleteSubmissions(IReadOnlyList<Submission> items) => Change(store => store.DeleteSubmissions(items));
     public int UndoWorkDeletion() => Change(store => store.UndoWorkDeletion());
     public int UndoPetitionDeletion() => Change(store => store.UndoPetitionDeletion());
+    public int UndoSubmissionDeletion() => Change(store => store.UndoSubmissionDeletion());
     public void SetSetting(string key, string value) => Change(store => store.SetSetting(key, value));
 
     public Task RefreshAsync() => InSessionAsync(PullAsync);
@@ -134,6 +140,34 @@ internal sealed class CloudWorkStore : ISharedWorkStore
             return true;
         }
         finally { DeleteDatabase(receivedFile); }
+    });
+
+    public Task<BackupData> ExportBackupAsync() => InSessionAsync(async () =>
+    {
+        await PullAsync().ConfigureAwait(false);
+        RequireAdmin();
+        return replica.ReadBackup();
+    });
+
+    public Task RestoreBackupAsync(BackupData backup, string expectedRevision) => InSessionAsync(async () =>
+    {
+        await PullAsync().ConfigureAwait(false);
+        RequireAdmin();
+        if (replica.ReadBackup().Revision != expectedRevision) throw new InvalidOperationException(BackupData.Conflict);
+        try
+        {
+            var candidate = new WorkStore(candidateFile).ForDevice(device);
+            candidate.Initialize();
+            candidate.ReplaceData(replica.WithDeviceSettings(backup), restore: true);
+            candidate.Backup(receivedFile);
+            if (!await PublishAsync().ConfigureAwait(false)) throw new InvalidOperationException(BackupData.Conflict);
+            return true;
+        }
+        finally
+        {
+            DeleteDatabase(candidateFile);
+            DeleteDatabase(receivedFile);
+        }
     });
 
     internal Task BackupAsync(string destination) => InSessionAsync(async () =>
@@ -302,7 +336,10 @@ internal sealed class CloudWorkStore : ISharedWorkStore
 
     private void InstallReplica(string next, string nextBase, long through)
     {
-        var current = new WorkStore(receivedFile).ForDevice(device).ReadSharedSnapshot();
+        var received = new WorkStore(receivedFile).ForDevice(device);
+        // Older shared databases predate the submissions register.
+        received.Initialize();
+        var current = received.ReadSharedSnapshot();
         File.Move(receivedFile, replicaFile, overwrite: true);
         snapshot = current;
         baseVersion = nextBase;

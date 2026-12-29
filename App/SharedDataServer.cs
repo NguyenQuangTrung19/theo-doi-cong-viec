@@ -111,6 +111,11 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
         switch (request.Operation)
         {
             case ShareOperation.Snapshot: break;
+            case ShareOperation.ExportBackup: return new(Backup: store.ReadBackup());
+            case ShareOperation.RestoreBackup:
+                var restore = Read<RestoreRequest>(request);
+                store.ReplaceData(store.WithDeviceSettings(restore.Data), restore.ExpectedRevision, restore: true);
+                break;
             case ShareOperation.History: return new(History: store.History(Read<string>(request)).ToArray());
             case ShareOperation.SaveWork:
                 var work = Read<ShareEdit<WorkItem>>(request);
@@ -121,6 +126,13 @@ internal sealed class SharedDataServer(WebApplication app, X509Certificate2 cert
                 var petition = Read<ShareEdit<Petition>>(request);
                 store.SavePetition(petition.Item, petition.Previous);
                 break;
+            case ShareOperation.SaveSubmission:
+                var submission = Read<ShareEdit<Submission>>(request);
+                store.SaveSubmission(submission.Item, submission.Previous);
+                break;
+            case ShareOperation.ImportSubmissions: count = store.ImportSubmissions(Read<Submission[]>(request)); break;
+            case ShareOperation.DeleteSubmissions: count = store.DeleteSubmissions(Read<Submission[]>(request)); break;
+            case ShareOperation.UndoSubmissions: count = store.UndoSubmissionDeletion(); break;
             case ShareOperation.ImportWork: count = store.Import(Read<WorkItem[]>(request)); break;
             case ShareOperation.ImportPetitions: count = store.ImportPetitions(Read<Petition[]>(request)); break;
             case ShareOperation.DeleteWork: count = store.DeleteWork(Read<WorkItem[]>(request)); break;

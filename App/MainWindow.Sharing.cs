@@ -78,7 +78,7 @@ public partial class MainWindow
     {
         if (sharing?.Remote is not CloudWorkStore { Role: ShareRole.Admin, CanSeed: true } cloud || seedingCloud || importsInProgress > 0) return;
         var local = localStore.ReadSharedSnapshot();
-        if (MessageBox.Show(this, $"Chuyển {local.Work.Length} nhiệm vụ và {local.Petitions.Length} hồ sơ trên máy này vào bộ dữ liệu Cloudflare đang trống?",
+        if (MessageBox.Show(this, $"Chuyển {local.Work.Length} nhiệm vụ, {local.Petitions.Length} hồ sơ và {local.Submissions.Length} nội dung trình trên máy này vào bộ dữ liệu Cloudflare đang trống?",
             "Chuyển dữ liệu dùng chung", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         seedingCloud = true;
         UpdateSharingStatus();
@@ -107,7 +107,7 @@ public partial class MainWindow
 
     private async Task RefreshSharedAsync(bool manual = false)
     {
-        if (refreshingShared || seedingCloud || sharing is null || sharing.Remote is null && !sharing.Hosting) return;
+        if (refreshingShared || seedingCloud || backupBusy || installingUpdate || sharing is null || sharing.Remote is null && !sharing.Hosting) return;
         refreshingShared = true;
         UpdateRefreshButtons();
         var remote = sharing.Remote;
@@ -133,13 +133,13 @@ public partial class MainWindow
                     RefreshSharedLists();
                 }
             }
-            if (manual) ShowSharedRefreshMessage("Đã làm mới dữ liệu.");
+            if (manual) ShowPageMessage("Đã làm mới dữ liệu.");
         }
         catch (Exception error)
         {
             if (remote is null ? !sharing.Hosting : !ReferenceEquals(sharing.Remote, remote)) return;
             var message = remote?.ConnectionError ?? $"Chưa tải được dữ liệu. {error.Message}";
-            if (manual) ShowSharedRefreshMessage(message);
+            if (manual) ShowPageMessage(message);
             else if (remote is null) FooterText.Text = message;
         }
         finally
@@ -149,9 +149,10 @@ public partial class MainWindow
         }
     }
 
-    private void ShowSharedRefreshMessage(string message)
+    private void ShowPageMessage(string message)
     {
         if (PetitionsPage.IsVisible) PetitionFooter.Text = message;
+        else if (SubmissionsPage.IsVisible) SubmissionFooter.Text = message;
         else FooterText.Text = message;
     }
 
@@ -165,6 +166,7 @@ public partial class MainWindow
     {
         LoadItems(selectedId: (WorkGrid.SelectedItem as TaskLine)?.Id);
         LoadPetitions(PetitionFooter.Text, (PetitionGrid.SelectedItem as PetitionLine)?.Id);
+        LoadSubmissions(SubmissionFooter.Text, (SubmissionGrid.SelectedItem as SubmissionLine)?.Id);
         NotifyIfDue();
     }
 
@@ -174,12 +176,12 @@ public partial class MainWindow
         var cloud = remote as CloudWorkStore;
         var online = remote is { HasSnapshot: true, ConnectionError: null };
         var hasData = remote?.HasSnapshot != false;
-        DashboardNav.IsEnabled = TasksNav.IsEnabled = PetitionsNav.IsEnabled = ReminderNav.IsEnabled = ExcelCard.IsEnabled = hasData && !seedingCloud;
+        DashboardNav.IsEnabled = TasksNav.IsEnabled = PetitionsNav.IsEnabled = SubmissionsNav.IsEnabled = ReminderNav.IsEnabled = ExcelCard.IsEnabled = hasData && !seedingCloud;
         SharingSettingsButton.IsEnabled = !seedingCloud;
-        BackupCard.Visibility = VisibleIf(IsAdmin && (remote is null || cloud is not null));
-        BackupButton.IsEnabled = hasData && !seedingCloud;
-        RestoreBackupButton.Visibility = VisibleIf(cloud is null);
-        BackupHelp.Text = cloud is null ? "Lưu một bản sao để chuyển máy hoặc khôi phục dữ liệu đã lưu." : "Tải bản sao dữ liệu chung đang lưu trên Cloudflare.";
+        BackupCard.Visibility = VisibleIf(IsAdmin);
+        BackupButton.IsEnabled = RestoreBackupButton.IsEnabled = hasData && !seedingCloud;
+        BackupScope.Text = cloud is not null ? "Dữ liệu chung trên Cloudflare" :
+            remote is not null || sharing?.Hosting == true ? "Dữ liệu chung trên máy chủ" : "Dữ liệu trên máy này";
         SeedCloudButton.Visibility = VisibleIf(IsAdmin && cloud?.CanSeed == true);
         SeedCloudButton.IsEnabled = online && !seedingCloud;
         ManageMembersButton.Visibility = VisibleIf(sharing?.CanManageMembers == true);
@@ -231,8 +233,10 @@ public partial class MainWindow
     private void UpdateWriteActions()
     {
         NewButton.Visibility = VisibleIf(IsAdmin && (DashboardPage.Visibility == Visibility.Visible || TasksPage.Visibility == Visibility.Visible ||
-            PetitionsPage.Visibility == Visibility.Visible));
-        WorkDeleteButton.Visibility = PetitionDeleteButton.Visibility = ImportButton.Visibility = PetitionImportButton.Visibility = VisibleIf(IsAdmin);
+            PetitionsPage.Visibility == Visibility.Visible || SubmissionsPage.Visibility == Visibility.Visible));
+        TaskDocumentButton.Visibility = WorkDeleteButton.Visibility = PetitionDeleteButton.Visibility = ImportButton.Visibility = PetitionImportButton.Visibility = VisibleIf(IsAdmin);
+        SubmissionDeleteButton.Visibility = SubmissionImportButton.Visibility = VisibleIf(IsAdmin);
+        UndoSubmissionDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedSubmissions());
         UndoWorkDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedWork());
         UndoPetitionDeleteButton.Visibility = VisibleIf(IsAdmin && store.HasDeletedPetitions());
         ExcelHelp.Text = IsAdmin ? "Nhập từ mẫu hai sheet công việc. Tệp xuất lấy các nhiệm vụ theo bộ lọc đang chọn ở mục Nhiệm vụ." :

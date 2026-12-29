@@ -42,7 +42,7 @@ internal sealed record PetitionStep
     };
 }
 
-internal sealed record Petition
+internal sealed record Petition : IRegisterEntry
 {
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Number { get; init; } = "";

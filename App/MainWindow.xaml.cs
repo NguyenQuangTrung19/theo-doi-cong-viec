@@ -124,9 +124,11 @@ public partial class MainWindow : Window
         ReminderAudienceBox.SelectedIndex = 0;
         LoadItems();
         LoadPetitions();
+        LoadSubmissions();
         if (sharing?.Remote is { HasSnapshot: false }) DataNav.IsChecked = true;
         ShowPage(sharing?.Remote is { HasSnapshot: false } ? 3 : 0);
         InitializeSharing();
+        InitializeUpdates();
         if (!verification)
         {
             Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(NotifyIfDue));
@@ -380,16 +382,17 @@ public partial class MainWindow : Window
         RemindersPage.Visibility = VisibleIf(page == 2);
         DataPage.Visibility = VisibleIf(page == 3);
         PetitionsPage.Visibility = PetitionFooter.Visibility = VisibleIf(page == 4);
-        FooterText.Visibility = VisibleIf(page != 4);
+        SubmissionsPage.Visibility = SubmissionFooter.Visibility = VisibleIf(page == 5);
+        FooterText.Visibility = VisibleIf(page is not (4 or 5));
         Filters.Visibility = VisibleIf(page is 0 or 1);
-        ReportButton.Visibility = VisibleIf(page is 0 or 1 or 4);
-        NewButton.Visibility = VisibleIf(IsAdmin && page is 0 or 1 or 4);
+        ReportButton.Visibility = VisibleIf(page is 0 or 1 or 4 or 5);
+        NewButton.Visibility = VisibleIf(IsAdmin && page is 0 or 1 or 4 or 5);
         if (page == 2 && reminderNotice is { IsPreview: false } notice) notice.Close();
-        NewButton.Content = page == 4 ? "Thêm hồ sơ" : "Thêm nhiệm vụ";
+        NewButton.Content = page switch { 4 => "Thêm hồ sơ", 5 => "Thêm nội dung trình", _ => "Thêm nhiệm vụ" };
         PageHeading.Text = page switch
         {
             1 => "Danh sách nhiệm vụ", 2 => "Nhắc việc", 3 => "Dữ liệu và sao lưu",
-            4 => "Theo dõi giải quyết đơn thư", _ => "Tổng quan công việc"
+            4 => "Theo dõi giải quyết đơn thư", 5 => "Nội dung trình", _ => "Tổng quan công việc"
         };
     }
 
@@ -441,6 +444,7 @@ public partial class MainWindow : Window
     private void NewTask(object sender, RoutedEventArgs e)
     {
         if (PetitionsNav.IsChecked == true) EditPetition(null);
+        else if (SubmissionsNav.IsChecked == true) EditSubmission(null);
         else EditWork(null);
     }
     private void RefreshGridRows<T>(DataGrid grid, T[] rows, string? selectedId, PropertyChangedEventHandler checksChanged) where T : ICheckableRow
@@ -574,7 +578,12 @@ public partial class MainWindow : Window
         else if (sender is Button { Tag: Petition petition }) EditPetition(petition);
     }
 
-    private void EditWork(WorkItem? item)
+    private void NewTaskFromDocument(object sender, RoutedEventArgs e)
+    {
+        if (IsAdmin && WorkEditor.ChooseDocument(this) is { } path) EditWork(null, path);
+    }
+
+    private void EditWork(WorkItem? item, string? documentPath = null)
     {
         if (item is null && !IsAdmin) return;
         IReadOnlyList<string> history;
@@ -586,6 +595,7 @@ public partial class MainWindow : Window
             item is null || !IsAdmin ? null : owner => DeleteWork([item], owner),
             saved => System.Threading.Tasks.Task.Run(() => store.Save(saved, item)),
             progressOnly: !IsAdmin, readOnly: sharing?.Remote is { Role: null }) { Owner = this };
+        if (documentPath is not null) editor.Loaded += async (_, _) => await editor.ReadDocumentAsync(documentPath);
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;
         try { LoadItems(item is null ? "Đã thêm nhiệm vụ." : "Đã lưu thay đổi.", saved.Id); }
         catch (Exception error) { ReportFailure("Cập nhật danh sách nhiệm vụ", error); }
@@ -617,7 +627,7 @@ public partial class MainWindow : Window
         {
             var restored = store.UndoWorkDeletion();
             LoadItems($"Đã khôi phục {restored} nhiệm vụ.");
-            if (PetitionsPage.IsVisible) PetitionFooter.Text = FooterText.Text;
+            ShowPageMessage(FooterText.Text);
         }
         catch (Exception error) { ReportFailure("Hoàn tác xóa nhiệm vụ", error); }
     }
@@ -672,45 +682,9 @@ public partial class MainWindow : Window
         catch (Exception error) { ReportFailure("Xuất bảng tính", error); }
     }
 
-    private async void MakeBackup(object sender, RoutedEventArgs e)
-    {
-        if (!IsAdmin) return;
-        var cloud = sharing?.Remote as CloudWorkStore;
-        if (sharing?.Remote is not null && cloud is null) return;
-        var dialog = new SaveFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db", FileName = $"Sao-luu-cong-viec-{today:yyyy-MM-dd}.db" };
-        if (dialog.ShowDialog(this) != true) return;
-        try
-        {
-            if (cloud is null) localStore.Backup(dialog.FileName);
-            else await cloud.BackupAsync(dialog.FileName);
-            FooterText.Text = "Đã tạo bản sao lưu dữ liệu.";
-        }
-        catch (Exception error) { ReportFailure("Tạo bản sao lưu", error); }
-    }
-
-    private void RestoreBackup(object sender, RoutedEventArgs e)
-    {
-        if (!IsAdmin || sharing?.Remote is not null) return;
-        var dialog = new OpenFileDialog { Filter = "Bản sao dữ liệu (*.db)|*.db" };
-        if (dialog.ShowDialog(this) != true) return;
-        var data = sharing?.Hosting == true ? "Dữ liệu chung của các thiết bị" : "Dữ liệu hiện tại";
-        if (MessageBox.Show(this, $"{data} sẽ được thay bằng nội dung của bản sao đã chọn. Tiếp tục khôi phục?", "Khôi phục dữ liệu", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        try
-        {
-            localStore.Restore(dialog.FileName);
-            updating = true;
-            CloseReminderNotice();
-            LoadReminderSettings();
-            LoadItems("Đã khôi phục dữ liệu từ bản sao lưu.");
-            LoadPetitions();
-        }
-        catch (Exception error) { ReportFailure("Khôi phục dữ liệu", error); }
-        finally { updating = false; }
-    }
-
     internal void Reveal(bool reminders = false)
     {
-        if (reminders) OpenReminderPage();
+        if (reminders && !installingUpdate && !backupBusy) OpenReminderPage();
         ShowInTaskbar = true;
         WindowState = WindowState.Maximized;
         Show();
@@ -737,6 +711,7 @@ public partial class MainWindow : Window
 
     private void ExitApplication()
     {
+        if (backupBusy || installingUpdate) return;
         exiting = true;
         Close();
     }

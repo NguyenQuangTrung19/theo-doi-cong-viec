@@ -85,16 +85,19 @@ internal static class WorkbookData
         workbook.SaveAs(path);
     }
 
-    private static string Text(IXLCell cell) => cell.HasFormula || cell.IsEmpty() ? "" : cell.GetString().Trim();
+    internal static string Text(IXLCell cell) => cell.HasFormula || cell.IsEmpty() ? "" : cell.GetString().Trim();
 
-    private static DateOnly? Date(IXLCell cell)
+    internal static DateOnly? Date(IXLCell cell)
     {
         if (cell.HasFormula || cell.IsEmpty()) return null;
         if (cell.DataType == XLDataType.DateTime) return DateOnly.FromDateTime(cell.GetDateTime());
-        return DateOnly.TryParseExact(Text(cell), DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+        return ParseDate(Text(cell));
     }
 
-    private static void SetDate(IXLCell cell, DateOnly? day)
+    internal static DateOnly? ParseDate(string text) =>
+        DateOnly.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    internal static void SetDate(IXLCell cell, DateOnly? day)
     {
         if (day is not { } date) return;
         cell.Value = date.ToDateTime(TimeOnly.MinValue);

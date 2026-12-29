@@ -50,6 +50,9 @@ internal static partial class Verification
         Require((fixture with { Completed = today.AddDays(-6) }).NeedsReview(), "completion before issuance is flagged");
         Require((fixture with { State = WorkState.Paused }).Deadline(today) == DeadlineState.Paused, "paused work has no reminder");
         VerifyReminderAgenda(today);
+        VerifyMaintenance(output);
+        VerifyTaskDocuments(output);
+        VerifySubmissions(output);
         VerifyStatisticsReports(output);
         System.Threading.Tasks.Task.Run(() => VerifySharedData(output)).GetAwaiter().GetResult();
         VerifySharingUi(output);
@@ -132,7 +135,7 @@ internal static partial class Verification
         var trayWindow = new MainWindow(clean);
         trayWindow.Show();
         trayWindow.VerifyTray(output);
-        File.WriteAllText(Path.Combine(output, "verification.log"), $"Passed: empty database, no embedded data, Excel import of {source.Count} tasks, reimport, task status, history, backup/restore, Excel export, dashboard and filters.\nPassed: task and petition deadline bands, reminder navigation, separate filtering, tray popup, preview, dismissal, and daily acknowledgment." +
+        File.WriteAllText(Path.Combine(output, "verification.log"), $"Passed: full backup, restore, validation, conflicts, update detection, integrity and rollback.\nPassed: PDF, scanned PDF and DOCX task import, date selection, draft integrity.\nPassed: submissions, migration, Excel, editor, filters, reports, backup and undo.\nPassed: empty database, no embedded data, Excel import of {source.Count} tasks, reimport, task status, history, backup/restore, Excel export, dashboard and filters.\nPassed: task and petition deadline bands, reminder navigation, separate filtering, tray popup, preview, dismissal, and daily acknowledgment." +
             "\nPassed: report exports from both filtered lists preserve their rows and sort order, with PDF pagination and editable DOCX output." +
             "\nPassed: new filter values and matching records appear after shared refresh, completion date and punctuality filters, and reports use the active filters." +
             "\nPassed: task editor alignment, editing five drop-down lists, and confirming late completion from a paused task." +
@@ -172,18 +175,18 @@ internal static partial class Verification
         window.Show();
         window.SearchBox.Text = "BC-01";
         window.PetitionSearch.Text = "kn-02";
-        var firstTask = window.CreateStatisticsReport(false, null);
-        var secondPetition = window.CreateStatisticsReport(true, null);
+        var firstTask = window.CreateStatisticsReport(ReportKind.Work, null);
+        var secondPetition = window.CreateStatisticsReport(ReportKind.Petitions, null);
         Require(firstTask.Entries.Single().Title.Contains("01") && firstTask.Selection.Contains("BC-01") &&
             secondPetition.Entries.Single().Title.Contains("02") && secondPetition.Selection.Contains("kn-02"),
             "current statistics reports respect each list's search");
         var dates = new DateFilter(DateField.Issued, DatePeriod.Day, day, day);
-        var workReport = window.CreateStatisticsReport(false, dates);
-        var petitionReport = window.CreateStatisticsReport(true, dates with { Field = DateField.Received, Period = DatePeriod.Range, End = day.AddDays(2) });
+        var workReport = window.CreateStatisticsReport(ReportKind.Work, dates);
+        var petitionReport = window.CreateStatisticsReport(ReportKind.Petitions, dates with { Field = DateField.Received, Period = DatePeriod.Range, End = day.AddDays(2) });
         Require(workReport.Entries.Length == 12 && petitionReport.Entries.Length == 12 &&
             workReport.Metrics[1].Count == 4 && petitionReport.Metrics[1].Count == 4 &&
             workReport.Metrics.Skip(1).Sum(metric => metric.Count) == workReport.Entries.Length &&
-            window.CreateStatisticsReport(false, dates with { Start = day.AddDays(-1), End = day.AddDays(-1) }).Entries.Length == 0,
+            window.CreateStatisticsReport(ReportKind.Work, dates with { Start = day.AddDays(-1), End = day.AddDays(-1) }).Entries.Length == 0,
             "independent date selection, inclusive range, completed counts, and empty reports");
         var latePetition = petitionReport.Entries.Single(entry => entry.Title.Contains("Hồ sơ 03"));
         Require(latePetition.Status.Contains("Hoàn thành trễ 1 ngày") && latePetition.Status.Contains(WorkItem.Format(day)) &&
@@ -201,12 +204,12 @@ internal static partial class Verification
         window.PetitionSearch.Clear();
         window.SearchBox.Clear();
         PickFilter(window.StatusBox, "Hoàn thành đúng hạn");
-        Require(window.WorkGrid.Items.Count == 3 && window.CreateStatisticsReport(false, null).Entries.Length == 3,
+        Require(window.WorkGrid.Items.Count == 3 && window.CreateStatisticsReport(ReportKind.Work, null).Entries.Length == 3,
             "the on-time work filter includes all completed tasks that met their deadline");
         PickFilter(window.PetitionStatusBox, "Hoàn thành đúng hạn");
-        Require(window.PetitionGrid.Items.Count == 1 && window.CreateStatisticsReport(true, null).Entries.Single().Title.Contains("Hồ sơ 06"),
+        Require(window.PetitionGrid.Items.Count == 1 && window.CreateStatisticsReport(ReportKind.Petitions, null).Entries.Single().Title.Contains("Hồ sơ 06"),
             "the on-time petition filter excludes late and undated completions");
-        Require(window.CreateStatisticsReport(true, dates with { Field = DateField.Completed }).Entries.Length == 2,
+        Require(window.CreateStatisticsReport(ReportKind.Petitions, dates with { Field = DateField.Completed }).Entries.Length == 2,
             "the independent report can filter by petition completion date");
         var normalWidth = window.Width;
         window.Width = window.MinWidth;
@@ -242,7 +245,7 @@ internal static partial class Verification
             }));
             dialog.DatesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(dialog.SaveButton.IsEnabled && dialog.Report?.Entries.Length == 12 &&
-                window.CreateStatisticsReport(true, null).Entries.Length == 1, "date selection enables export without changing the list filters");
+                window.CreateStatisticsReport(ReportKind.Petitions, null).Entries.Length == 1, "date selection enables export without changing the list filters");
             dialog.Close();
         }));
         window.ReportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

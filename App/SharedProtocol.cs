@@ -85,13 +85,19 @@ internal sealed record ShareHostConfig(ShareInvite Invite, byte[] Certificate, b
     }
 }
 
-internal enum ShareOperation { Snapshot, History, SaveWork, SavePetition, ImportWork, ImportPetitions, DeleteWork, DeletePetitions, UndoWork, UndoPetitions, SetOption, ListMembers, AddMember, PromoteMember }
+internal enum ShareOperation { Snapshot, History, SaveWork, SavePetition, ImportWork, ImportPetitions, DeleteWork, DeletePetitions, UndoWork, UndoPetitions, SetOption, ListMembers, AddMember, PromoteMember,
+    SaveSubmission, ImportSubmissions, DeleteSubmissions, UndoSubmissions, ExportBackup, RestoreBackup }
+internal sealed record RestoreRequest(BackupData Data, string ExpectedRevision);
 internal sealed record ShareRequest(ShareOperation Operation, Guid Device, JsonElement Data);
 internal sealed record ShareEdit<T>(T Item, T? Previous) where T : class;
 internal sealed record ShareOption(string Key, string Value);
-internal sealed record ShareSnapshot(WorkItem[] Work, Petition[] Petitions, bool UndoWork, bool UndoPetitions, Dictionary<string, string> Options);
+internal sealed record ShareSnapshot(WorkItem[] Work, Petition[] Petitions, bool UndoWork, bool UndoPetitions, Dictionary<string, string> Options)
+{
+    public Submission[] Submissions { get; init; } = [];
+    public bool UndoSubmissions { get; init; }
+}
 internal sealed record ShareResponse(JsonElement? Snapshot = null, string[]? History = null, int Count = 0, string? Error = null,
-    ShareRole? Role = null, ShareMember[]? Members = null, bool SupportsAccounts = false);
+    ShareRole? Role = null, ShareMember[]? Members = null, bool SupportsAccounts = false, BackupData? Backup = null);
 
 internal static class SharedProtocol
 {

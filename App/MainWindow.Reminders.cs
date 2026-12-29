@@ -108,7 +108,7 @@ public partial class MainWindow
     private void NotifyIfDue()
     {
         if (WorkItem.Today != today) Refresh();
-        if (verification || sharing?.Remote is { HasSnapshot: false } || sharing?.Remote?.ConnectionError is not null ||
+        if (verification || installingUpdate || backupBusy || sharing?.Remote is { HasSnapshot: false } || sharing?.Remote?.ConnectionError is not null ||
             NotificationsBox.IsChecked != true || reminders.Length == 0 ||
             reminderNotice is not null || acknowledgedReminderDate == ReminderDateKey) return;
         try { ShowReminderNotice(preview: false); }

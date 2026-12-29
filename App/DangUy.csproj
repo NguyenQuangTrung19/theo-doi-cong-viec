@@ -6,12 +6,17 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <AssemblyName>TheoDoiCongViec</AssemblyName>
-    <Version>1.11.3</Version>
+    <Version>1.14.0</Version>
     <RootNamespace>DangUy</RootNamespace>
     <ApplicationIcon>Assets/App.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8244" />
+    <PackageReference Include="TesseractOCR" Version="5.5.11" IncludeAssets="native" GeneratePathProperty="true" />
+    <EmbeddedResource Include="Assets/PDFium-LICENSE.txt" LogicalName="DangUy.PDFiumLicense" />
+    <EmbeddedResource Include="Assets/vie.traineddata.gz" LogicalName="DangUy.vie.traineddata.gz" />
+    <EmbeddedResource Include="$(PkgTesseractOCR)/native-licenses/*.txt" LogicalName="DangUy.%(Filename)-LICENSE.txt" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.1.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />

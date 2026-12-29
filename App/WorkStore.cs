@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace DangUy;
 
-internal sealed class WorkStore(string path, string device = "local") : IWorkStore
+internal sealed partial class WorkStore(string path, string device = "local") : IWorkStore
 {
     internal static readonly JsonSerializerOptions ModelJson = new() { IgnoreReadOnlyProperties = true };
     private const string AppVersion = "dang-uy-work-v1";
@@ -24,10 +24,12 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS work_items (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS petitions (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS submissions (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS changes (sequence INTEGER PRIMARY KEY, item_id TEXT NOT NULL, moment TEXT NOT NULL, action TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS work_items_deleted (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS petitions_deleted (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS submissions_deleted (id TEXT PRIMARY KEY, source_key TEXT UNIQUE, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS changes_deleted (sequence INTEGER PRIMARY KEY, item_id TEXT NOT NULL, moment TEXT NOT NULL, action TEXT NOT NULL);
             INSERT OR IGNORE INTO settings VALUES ('schema', $version);
             INSERT OR IGNORE INTO settings VALUES ('seeded', 'true');
@@ -57,6 +59,12 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         return ReadRows<Petition>(connection, null, "petitions");
     }
 
+    public IReadOnlyList<Submission> LoadSubmissions()
+    {
+        using var connection = Open(path);
+        return ReadRows<Submission>(connection, null, "submissions");
+    }
+
     internal ShareSnapshot ReadSharedSnapshot()
     {
         using var connection = Open(path);
@@ -65,7 +73,11 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         foreach (var name in SelectionCatalog.SharedKeys)
             if (ReadSetting(connection, name, transaction) is { } value) options.Add(name, value);
         return new(ReadRows<WorkItem>(connection, transaction, "work_items"), ReadRows<Petition>(connection, transaction, "petitions"),
-            HasDeletedRecords(connection, transaction, "work_items"), HasDeletedRecords(connection, transaction, "petitions"), options);
+            HasDeletedRecords(connection, transaction, "work_items"), HasDeletedRecords(connection, transaction, "petitions"), options)
+        {
+            Submissions = ReadRows<Submission>(connection, transaction, "submissions"),
+            UndoSubmissions = HasDeletedRecords(connection, transaction, "submissions")
+        };
     }
 
     private static T[] ReadRows<T>(SqliteConnection connection, SqliteTransaction? transaction, string table)
@@ -79,40 +91,48 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
         return rows.ToArray();
     }
 
-    public int ImportPetitions(IEnumerable<Petition> petitions)
+    public int ImportPetitions(IEnumerable<Petition> items) => ImportEntries("petitions", items);
+    public int ImportSubmissions(IEnumerable<Submission> items)
+    {
+        // Also skip rows exported from manual entries or from previously edited imports.
+        var existing = LoadSubmissions().Select(SubmissionWorkbook.Signature).ToHashSet(StringComparer.Ordinal);
+        return ImportEntries("submissions", items.Where(item => !existing.Contains(item.SourceKey)));
+    }
+
+    private int ImportEntries<T>(string table, IEnumerable<T> items) where T : IRegisterEntry
     {
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "INSERT INTO petitions (id, source_key, payload) VALUES ($id, $key, $payload) ON CONFLICT(source_key) DO NOTHING";
+        command.CommandText = $"INSERT INTO {table} (id, source_key, payload) VALUES ($id, $key, $payload) ON CONFLICT(source_key) DO NOTHING";
         var count = 0;
-        foreach (var petition in petitions)
+        foreach (var item in items)
         {
             command.Parameters.Clear();
-            AddPetitionParameters(command, petition);
+            AddEntryParameters(command, item);
             count += command.ExecuteNonQuery();
         }
         transaction.Commit();
         return count;
     }
 
-    public void SavePetition(Petition petition) => WritePetition(petition, null, checkPrevious: false);
+    public void SavePetition(Petition item) => WriteEntry("petitions", item, null, checkPrevious: false);
+    public void SavePetition(Petition item, Petition? previous) => WriteEntry("petitions", item, previous);
+    public void SaveSubmission(Submission item, Submission? previous) => WriteEntry("submissions", item, previous);
 
-    public void SavePetition(Petition petition, Petition? previous) => WritePetition(petition, previous, checkPrevious: true);
-
-    private void WritePetition(Petition petition, Petition? previous, bool checkPrevious)
+    private void WriteEntry<T>(string table, T item, T? previous, bool checkPrevious = true) where T : class, IRegisterEntry
     {
         using var connection = Open(path);
         using var transaction = connection.BeginTransaction();
-        if (checkPrevious && !CanSave(connection, transaction, "petitions", petition.Id, petition, previous)) return;
+        if (checkPrevious && !CanSave(connection, transaction, table, item.Id, item, previous)) return;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            INSERT INTO petitions (id, source_key, payload) VALUES ($id, $key, $payload)
+        command.CommandText = $"""
+            INSERT INTO {table} (id, source_key, payload) VALUES ($id, $key, $payload)
             ON CONFLICT(id) DO UPDATE SET payload=excluded.payload;
             """;
-        AddPetitionParameters(command, petition);
+        AddEntryParameters(command, item);
         command.ExecuteNonQuery();
         transaction.Commit();
     }
@@ -120,16 +140,20 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
     public int DeletePetitions(IEnumerable<string> ids) => DeleteRecords(ids, "petitions");
     public int DeletePetitions(IReadOnlyList<Petition> rows) => DeleteRecords(rows.Select(row => row.Id), "petitions",
         validate: (connection, transaction) => CheckDelete(connection, transaction, "petitions", rows, row => row.Id));
+    public int DeleteSubmissions(IReadOnlyList<Submission> rows) => DeleteRecords(rows.Select(row => row.Id), "submissions",
+        validate: (connection, transaction) => CheckDelete(connection, transaction, "submissions", rows, row => row.Id));
 
     public bool HasDeletedPetitions() => HasDeletedRecords("petitions");
+    public bool HasDeletedSubmissions() => HasDeletedRecords("submissions");
 
     public int UndoPetitionDeletion() => UndoDeletion("petitions");
+    public int UndoSubmissionDeletion() => UndoDeletion("submissions");
 
-    private static void AddPetitionParameters(SqliteCommand command, Petition petition)
+    private static void AddEntryParameters<T>(SqliteCommand command, T item) where T : IRegisterEntry
     {
-        command.Parameters.AddWithValue("$id", petition.Id);
-        command.Parameters.AddWithValue("$key", petition.SourceKey.Length == 0 ? DBNull.Value : petition.SourceKey);
-        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(petition, ModelJson));
+        command.Parameters.AddWithValue("$id", item.Id);
+        command.Parameters.AddWithValue("$key", item.SourceKey.Length == 0 ? DBNull.Value : item.SourceKey);
+        command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(item, ModelJson));
     }
 
     public void Save(WorkItem item, WorkItem? previous)
@@ -330,10 +354,9 @@ internal sealed class WorkStore(string path, string device = "local") : IWorkSto
     public void Restore(string backup)
     {
         CheckOtherFile(backup);
-        using var source = Open(backup, SqliteOpenMode.ReadOnly);
-        ValidateBackup(source);
-        using (var destination = Open(path)) source.BackupDatabase(destination);
+        var data = new WorkStore(backup).ReadBackup();
         Initialize();
+        ReplaceData(data, restore: true);
     }
 
     internal void ValidateBackup()

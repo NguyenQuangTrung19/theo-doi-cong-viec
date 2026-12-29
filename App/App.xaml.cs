@@ -57,6 +57,16 @@ public partial class App : Application
                 return;
             }
 
+            if (e.Args is ["--after-update", var oldId] && int.TryParse(oldId, out var processId))
+            {
+                try
+                {
+                    using var previous = System.Diagnostics.Process.GetProcessById(processId);
+                    previous.WaitForExit(30000);
+                }
+                catch (ArgumentException) { } // The previous instance already exited.
+            }
+
             activation = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DangUy-WorkTracker-Open");
             instance = new Mutex(false, @"Local\DangUy-WorkTracker-Running");
             bool first;

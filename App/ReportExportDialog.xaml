@@ -15,6 +15,7 @@
             <ComboBox x:Name="ReportType" SelectionChanged="OptionsChanged">
               <ComboBoxItem Content="Nhiệm vụ" />
               <ComboBoxItem Content="Đơn thư" />
+              <ComboBoxItem Content="Nội dung trình" />
             </ComboBox>
           </StackPanel>
           <StackPanel x:Name="FileFormatPanel" Grid.Column="2">

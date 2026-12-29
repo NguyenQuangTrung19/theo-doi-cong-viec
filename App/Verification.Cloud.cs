@@ -32,6 +32,8 @@ internal static partial class Verification
         var caseFile = new Petition { Content = "Hồ sơ thử", Steps = [new() { Note = new string('x', 1_100_000), CompletedOn = WorkItem.Today }] };
         source.Save(task, null);
         source.SavePetition(caseFile);
+        var submission = new Submission { Content = "Nội dung trình thử", StandingCommitteeResult = "Đồng ý" };
+        source.SaveSubmission(submission, null);
         var deviceA = Guid.NewGuid();
         using (var invalid = Connect(Guid.NewGuid(), invite with { Key = new string('c', 64) }))
             await ExpectSharingFailure(invalid.RefreshAsync, "không còn hợp lệ");
@@ -44,6 +46,7 @@ internal static partial class Verification
             await first.SeedAsync(source);
             new SelectionCatalog(first).Apply(SelectionList.WorkStatus, [], ["Chờ ý kiến"]);
             await deviceB.RefreshAsync();
+            Require(deviceB.LoadSubmissions().Single() == submission, "cloud submissions sync");
             Require(deviceB.Load().Single() == task && deviceB.LoadPetitions().Single().Steps.SequenceEqual(caseFile.Steps) &&
                 deviceB.History(task.Id).Count == 1 && new SelectionCatalog(deviceB).Options(SelectionList.WorkStatus, []).Contains("Chờ ý kiến"),
                 "migration preserves tasks with custom fields, long petition data, history, and shared options");
@@ -102,7 +105,11 @@ internal static partial class Verification
         Require(specialist.Role == ShareRole.Specialist, "Cloudflare authenticates the member as a specialist");
         await ExpectSharingFailure(() => specialist.ListMembersAsync(), SharedAccess.Denied);
         await ExpectSharingFailure(() => specialist.PromoteMemberAsync(member.Id), SharedAccess.Denied);
+        await ExpectSharingFailure(() => Task.Run(() => specialist.DeleteSubmissions([submission])), SharedAccess.Denied);
         await ExpectSharingFailure(() => Task.Run(() => specialist.SavePetition(caseFile, caseFile)), SharedAccess.Denied);
+        var prior = await deviceB.ExportBackupAsync();
+        await ExpectSharingFailure(() => specialist.ExportBackupAsync(), SharedAccess.Denied);
+        await ExpectSharingFailure(() => specialist.RestoreBackupAsync(prior, prior.Revision), SharedAccess.Denied);
         var original = specialist.Load().Single(item => item.Id == task.Id);
         await ExpectSharingFailure(() => Task.Run(() => specialist.Save(original with { Owners = "Đổi người phụ trách" }, original)), SharedAccess.Denied);
         using (var wholeDatabaseWrite = new HttpRequestMessage(HttpMethod.Put, endpoint) { Content = new StringContent("fixture") })
@@ -130,6 +137,12 @@ internal static partial class Verification
         Require(specialist.Load().Single(item => item.Id == task.Id) == adminEdited && specialist.History(task.Id).Count == 4,
             "an admin snapshot includes specialist progress and its history after compaction");
 
+        await ExpectSharingFailure(() => deviceB.RestoreBackupAsync(prior, prior.Revision), "đã thay đổi");
+        await deviceB.RestoreBackupAsync(prior, (await deviceB.ExportBackupAsync()).Revision);
+        await specialist.RefreshAsync();
+        Require(specialist.Load().Single(row => row.Id == task.Id) == original && specialist.LoadSubmissions().Single() == submission,
+            "cloud restore publishes the entire database without affecting accounts");
+        deviceB.Save(adminEdited, original);
         await deviceB.PromoteMemberAsync(member.Id);
         await specialist.RefreshAsync();
         Require(specialist.Role == ShareRole.Admin && (await specialist.ListMembersAsync()).Single(entry => entry.Id == member.Id).Role == ShareRole.Admin,

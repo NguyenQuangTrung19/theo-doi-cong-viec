@@ -12,13 +12,13 @@ public partial class MainWindow
     private async void OpenStatisticsReport(object sender, RoutedEventArgs e)
     {
         if (today != WorkItem.Today) Refresh();
-        bool? listIsPetitions = PetitionsPage.Visibility == Visibility.Visible ? true :
-            TasksPage.Visibility == Visibility.Visible ? false : null;
-        var dialog = new ReportExportDialog(CreateStatisticsReport, listIsPetitions) { Owner = this };
+        ReportKind? list = PetitionsPage.IsVisible ? ReportKind.Petitions :
+            SubmissionsPage.IsVisible ? ReportKind.Submissions : TasksPage.IsVisible ? ReportKind.Work : null;
+        var dialog = new ReportExportDialog(CreateStatisticsReport, list) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Report is not { } report) return;
         var path = dialog.FilePath;
         var isWord = dialog.IsWord;
-        var footer = listIsPetitions == true ? PetitionFooter : FooterText;
+        var footer = list switch { ReportKind.Petitions => PetitionFooter, ReportKind.Submissions => SubmissionFooter, _ => FooterText };
         ReportButton.IsEnabled = false;
         footer.Text = "Đang tạo báo cáo…";
         try
@@ -34,8 +34,41 @@ public partial class MainWindow
         finally { ReportButton.IsEnabled = true; }
     }
 
-    internal StatisticsReport CreateStatisticsReport(bool forPetitions, DateFilter? reportDates) =>
-        forPetitions ? CreatePetitionReport(reportDates) : CreateWorkReport(reportDates);
+    internal StatisticsReport CreateStatisticsReport(ReportKind kind, DateFilter? reportDates) => kind switch
+    {
+        ReportKind.Petitions => CreatePetitionReport(reportDates),
+        ReportKind.Submissions => CreateSubmissionReport(reportDates),
+        _ => CreateWorkReport(reportDates)
+    };
+
+    private StatisticsReport CreateSubmissionReport(DateFilter? reportDates)
+    {
+        var rows = reportDates is null
+            ? SubmissionGrid.Items.Cast<SubmissionLine>().Select(row => row.Item).ToArray()
+            : submissions.Where(item => reportDates.Matches(item.Issued)).OrderBy(item => item.Issued).ToArray();
+        var filters = new List<string>();
+        if ((reportDates ?? submissionDates) is { } dates) filters.Add(dates.Label(false));
+        if (reportDates is null)
+        {
+            if (SelectedAgency is { } agency) filters.Add($"Cơ quan trình {agency}");
+            if (SelectedSubmissionStatus is { } status) filters.Add($"Trạng thái {status}");
+            if (!string.IsNullOrWhiteSpace(SubmissionSearch.Text)) filters.Add($"Từ khóa “{SubmissionSearch.Text.Trim()}”");
+        }
+        var metrics = new ReportMetric[]
+        {
+            new("Tổng nội dung trình", rows.Length),
+            new("Họp Thường trực", rows.Count(row => row.StandingResult.Length > 0)),
+            new("Họp Ban Thường vụ", rows.Count(row => row.StandingCommitteeResult.Length > 0)),
+            new("Họp Ban Chấp hành", rows.Count(row => row.ExecutiveCommitteeResult.Length > 0))
+        };
+        var entries = rows.Select(item => new ReportEntry(item.Content,
+            Fields(Labeled("STT", item.Number), Labeled("Số văn bản", item.Code), Labeled("Ngày ban hành", item.IssuedText), Labeled("Trạng thái", item.Status)),
+            Lines(Labeled("Cơ quan trình", item.Agency), Labeled("Họp Thường trực", item.StandingResult),
+                Labeled("Họp Ban Thường vụ", item.StandingCommitteeResult), Labeled("Họp Ban Chấp hành", item.ExecutiveCommitteeResult)))).ToArray();
+        return new("Báo cáo nội dung trình", "Danh sách nội dung trình", "Bao-cao-noi-dung-trinh", "nội dung trình",
+            today, filters.Count == 0 ? "Toàn bộ dữ liệu" : Fields(filters.ToArray()), metrics,
+            $"Có {rows.Count(HasResult)} nội dung trình đã ghi nhận kết quả ở ít nhất một cuộc họp.", entries);
+    }
 
     private StatisticsReport CreateWorkReport(DateFilter? reportDates)
     {

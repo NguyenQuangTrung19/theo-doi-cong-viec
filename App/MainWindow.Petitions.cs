@@ -237,7 +237,7 @@ public partial class MainWindow
         try
         {
             LoadPetitions($"Đã xóa {deleted} hồ sơ đơn thư.");
-            if (!PetitionsPage.IsVisible) FooterText.Text = PetitionFooter.Text;
+            ShowPageMessage(PetitionFooter.Text);
         }
         catch (Exception error) { ReportFailure("Cập nhật danh sách đơn thư", error, owner); }
         return true;
@@ -250,7 +250,7 @@ public partial class MainWindow
         {
             var restored = store.UndoPetitionDeletion();
             LoadPetitions($"Đã khôi phục {restored} hồ sơ đơn thư.");
-            if (!PetitionsPage.IsVisible) FooterText.Text = PetitionFooter.Text;
+            ShowPageMessage(PetitionFooter.Text);
         }
         catch (Exception error) { ReportFailure("Hoàn tác xóa hồ sơ", error); }
     }
