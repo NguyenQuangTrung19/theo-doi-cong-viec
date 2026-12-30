@@ -123,7 +123,7 @@ public partial class MainWindow
     private void EditSubmission(Submission? item)
     {
         if (item is null && !IsAdmin) return;
-        var editor = new SubmissionEditor(item, submissions,
+        var editor = new SubmissionEditor(item, submissions, new SelectionCatalog(store),
             item is null || !IsAdmin ? null : owner => DeleteSubmissions([item], owner),
             IsAdmin ? saved => Task.Run(() => store.SaveSubmission(saved, item)) : null) { Owner = this };
         if (editor.ShowDialog() != true || editor.Result is not { } saved) return;

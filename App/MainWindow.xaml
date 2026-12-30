@@ -431,14 +431,17 @@
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <StackPanel Margin="11,10,11,9">
-            <DockPanel>
+            <DockPanel Height="36">
               <Button x:Name="SubmissionExportButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconFileDown}" Content="Xuất Excel" Click="ExportSubmissions" Margin="8,0,0,0" ToolTip="Xuất danh sách đang hiển thị hoặc lấy mẫu trống" />
               <Button x:Name="SubmissionImportButton" DockPanel.Dock="Right" local:ButtonIcon.Glyph="{StaticResource IconFileUp}" Content="Nhập Excel" Click="ImportSubmissions" Margin="8,0,0,0" />
-              <Button x:Name="SubmissionDeleteButton" DockPanel.Dock="Right" Foreground="{DynamicResource Red}" Content="Xóa" Click="DeleteSelectedSubmission" IsEnabled="False" Margin="8,0,0,0" />
+              <Button x:Name="SubmissionDeleteButton" DockPanel.Dock="Right" Style="{StaticResource RemoveItem}" Content="Xóa" Click="DeleteSelectedSubmission" IsEnabled="False" Margin="8,0,0,0" />
               <Button x:Name="SubmissionOpenButton" DockPanel.Dock="Right" Content="Mở chi tiết" Click="OpenSelectedSubmission" IsEnabled="False" Margin="8,0,0,0" />
               <Grid>
-                <TextBox x:Name="SubmissionSearch" TextChanged="SubmissionFilterChanged" AutomationProperties.Name="Tìm nội dung trình" />
-                <TextBlock x:Name="SubmissionSearchHint" Text="Tìm số văn bản, nội dung, kết quả…" Margin="9,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+                <TextBox x:Name="SubmissionSearch" Style="{StaticResource FormInput}" Padding="24,2,8,2" TextChanged="SubmissionFilterChanged" AutomationProperties.Name="Tìm nội dung trình" />
+                <ContentControl Style="{StaticResource Glyph}" HorizontalAlignment="Left" Margin="10,0" Foreground="{DynamicResource Muted}">
+                  <StreamGeometry>M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6</StreamGeometry>
+                </ContentControl>
+                <TextBlock x:Name="SubmissionSearchHint" Text="Tìm số văn bản, nội dung, kết quả…" Margin="34,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
               </Grid>
             </DockPanel>
             <WrapPanel Margin="0,7,0,0">
@@ -452,7 +455,7 @@
           <DataGrid x:Name="SubmissionGrid" Grid.Row="1" SelectionMode="Extended" HeadersVisibility="All" RowHeaderWidth="40"
                     RowHeaderStyle="{StaticResource SelectionRowHeader}" CellStyle="{StaticResource CheckableGridCell}"
                     SelectionChanged="SubmissionSelectionChanged" MouseDoubleClick="SubmissionDoubleClick" PreviewKeyDown="SubmissionKeyDown"
-                    CanUserResizeRows="False" FrozenColumnCount="2" RowHeight="68" AutomationProperties.Name="Danh sách nội dung trình">
+                    CanUserResizeRows="False" FrozenColumnCount="2" RowHeight="60" AutomationProperties.Name="Danh sách nội dung trình">
             <DataGrid.Resources>
               <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -467,29 +470,34 @@
             <DataGrid.Columns>
               <DataGridTextColumn Header="STT" Binding="{Binding Item.Number}" SortMemberPath="NumberSort" Width="46" ElementStyle="{StaticResource WrappedCell}" />
               <DataGridTextColumn Header="Số văn bản" Binding="{Binding Item.Code}" Width="*" MinWidth="88" ElementStyle="{StaticResource WrappedCell}" />
-              <DataGridTextColumn Binding="{Binding Item.IssuedText}" SortMemberPath="Item.Issued" Width="100">
-                <DataGridTextColumn.Header><TextBlock Text="Ngày tháng năm ban hành văn bản" TextWrapping="Wrap" /></DataGridTextColumn.Header>
+              <DataGridTextColumn Header="Ngày ban hành" Binding="{Binding Item.IssuedText}" SortMemberPath="Item.Issued" Width="100" />
+              <DataGridTextColumn Header="Nội dung trình" Binding="{Binding Item.Content}" Width="2.3*" MinWidth="142">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource WrappedCell}">
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="ToolTip" Value="{Binding Item.Content}" />
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
-              <DataGridTextColumn Header="Nội dung trình" Binding="{Binding Item.Content}" Width="2.3*" MinWidth="142" ElementStyle="{StaticResource WrappedCell}" />
               <DataGridTextColumn Header="Cơ quan trình" Binding="{Binding Item.Agency}" Width="1.25*" MinWidth="99" ElementStyle="{StaticResource WrappedCell}" />
               <DataGridTemplateColumn Width="3.6*" MinWidth="300" CanUserSort="False">
                 <DataGridTemplateColumn.Header>
                   <StackPanel Margin="2,0" TextBlock.TextAlignment="Center">
-                    <TextBlock Text="Kết quả" Foreground="{DynamicResource Teal}" />
+                    <TextBlock Text="Kết quả họp" Foreground="{DynamicResource Teal}" />
                     <Border BorderBrush="{DynamicResource InputLine}" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="0,3,0,0">
                       <UniformGrid Columns="3">
-                        <TextBlock Text="Họp Thường trực" TextWrapping="Wrap" Margin="4,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Thường trực" TextWrapping="Wrap" Margin="4,0" VerticalAlignment="Center" />
                         <Border BorderBrush="{DynamicResource InputLine}" BorderThickness="1,0" Padding="4,0">
-                          <TextBlock Text="Họp Ban Thường vụ" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <TextBlock Text="Ban Thường vụ" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Border>
-                        <TextBlock Text="Họp Ban Chấp hành" TextWrapping="Wrap" Margin="4,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Ban Chấp hành" TextWrapping="Wrap" Margin="4,0" VerticalAlignment="Center" />
                       </UniformGrid>
                     </Border>
                   </StackPanel>
                 </DataGridTemplateColumn.Header>
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
-                    <UniformGrid Columns="3" Height="66">
+                    <UniformGrid Columns="3" Height="58">
                       <TextBlock Text="{Binding Item.StandingResult}" Style="{StaticResource WrappedCell}" Margin="5,0" ToolTip="{Binding Item.StandingResult}" />
                       <Border BorderBrush="{DynamicResource Line}" BorderThickness="1,0" Padding="5,0">
                         <TextBlock Text="{Binding Item.StandingCommitteeResult}" Style="{StaticResource WrappedCell}" ToolTip="{Binding Item.StandingCommitteeResult}" />
@@ -499,7 +507,20 @@
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Trạng thái" Binding="{Binding Item.Status}" Width="1.2*" MinWidth="92" ElementStyle="{StaticResource WrappedCell}" />
+              <DataGridTemplateColumn Header="Trạng thái" SortMemberPath="Item.Status" Width="1.2*" MinWidth="92">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border x:Name="StatusLabel" Background="{DynamicResource SelectedTint}" CornerRadius="6"
+                            HorizontalAlignment="Left" Padding="7,3" ToolTip="{Binding Item.Status}">
+                      <TextBlock Text="{Binding Item.Status}" Style="{StaticResource WrappedCell}" FontWeight="SemiBold"
+                                 FontSize="12" Foreground="{DynamicResource Teal}" MaxHeight="48" />
+                    </Border>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding Item.Status}" Value=""><Setter TargetName="StatusLabel" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
             </DataGrid.Columns>
           </DataGrid>
           <TextBlock Grid.Row="1" x:Name="SubmissionEmpty" Style="{StaticResource Caption}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />

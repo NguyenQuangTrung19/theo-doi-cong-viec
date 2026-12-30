@@ -8,7 +8,11 @@ using System.Windows.Controls;
 
 namespace DangUy;
 
-internal enum SelectionList { WorkCategory, UnitOwner, OfficeOwner, PetitionCategory, PetitionProgress, WorkScope, WorkOrigin, WorkStatus }
+internal enum SelectionList
+{
+    WorkCategory, UnitOwner, OfficeOwner, PetitionCategory, PetitionProgress, WorkScope, WorkOrigin, WorkStatus,
+    SubmissionAgency, SubmissionStatus
+}
 
 internal sealed class SelectionCatalog(IWorkStore store)
 {

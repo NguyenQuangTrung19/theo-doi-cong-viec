@@ -43,6 +43,8 @@ Kiểm tra lại ba ô, nhất là chữ số trên bản quét, bổ sung thôn
 
 Từ bản 1.12.0, chọn **Nội dung trình → Thêm nội dung trình**. Ứng dụng gợi ý STT tiếp theo và cho phép sửa số này. Nhập nội dung trình, số văn bản, ngày ban hành, cơ quan trình và trạng thái. Chỉ ô **Nội dung trình** bắt buộc. Có thể gõ cơ quan và trạng thái mới hoặc chọn lại giá trị đã lưu.
 
+Từ bản 1.14.3, khi thêm hoặc sửa nội dung trình, bấm **Sửa danh sách** cạnh **Cơ quan trình** hoặc **Trạng thái**. Nhập tên rồi bấm **Thêm**, hoặc chọn một mục để **Đổi tên** hay **Xóa lựa chọn**. Bấm **Lưu danh sách** để dùng lại các gợi ý ngay cả khi chưa lưu hồ sơ. Đổi tên hoặc xóa gợi ý không tự thay đổi các hồ sơ đã lưu. Để cập nhật hồ sơ đang mở, kiểm tra lại hai ô rồi bấm **Lưu nội dung trình**. Nếu dùng máy chủ Windows, hãy cập nhật cả máy chủ và máy trạm lên bản 1.14.3 trở lên để lưu danh sách dùng chung.
+
 Ghi kết quả riêng cho **Họp Thường trực**, **Họp Ban Thường vụ** và **Họp Ban Chấp hành**. Có thể để trống ô chưa có kết quả. Tổng quan tính mỗi nội dung đã có ít nhất một kết quả họp một lần. Nhấp đúp vào dòng để xem hoặc sửa. Dùng ô tìm kiếm không dấu, bộ lọc cơ quan, trạng thái và ngày ban hành để tìm lại hồ sơ. **Xuất Excel** và **Xuất báo cáo** lấy các dòng đang hiển thị.
 
 Khi dùng chung qua mạng riêng, cập nhật máy chủ và các máy trạm lên bản 1.12.0 trở lên để cùng xem mục mới. Bản sao lưu cũ vẫn mở được với danh sách nội dung trình trống.

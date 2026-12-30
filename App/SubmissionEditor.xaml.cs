@@ -9,13 +9,18 @@ namespace DangUy;
 public partial class SubmissionEditor : Window
 {
     private readonly Submission original;
+    private readonly SelectionCatalog catalog;
+    private readonly IReadOnlyList<Submission> choices;
     private readonly Func<Window, bool>? delete;
     private readonly Func<Submission, Task>? persist;
     private bool saving;
     internal Submission? Result { get; private set; }
 
-    internal SubmissionEditor(Submission? item, IReadOnlyList<Submission> choices, Func<Window, bool>? delete, Func<Submission, Task>? persist)
+    internal SubmissionEditor(Submission? item, IReadOnlyList<Submission> choices, SelectionCatalog catalog,
+        Func<Window, bool>? delete, Func<Submission, Task>? persist)
     {
+        this.catalog = catalog;
+        this.choices = choices;
         this.delete = delete;
         this.persist = persist;
         original = item ?? new Submission { Number = NextNumber(choices) };
@@ -25,10 +30,8 @@ public partial class SubmissionEditor : Window
         CodeBox.Text = original.Code;
         IssuedBox.Text = original.IssuedText;
         ContentBox.Text = original.Content;
-        AgencyBox.ItemsSource = Suggestions(choices.Select(row => row.Agency));
-        AgencyBox.Text = original.Agency;
-        StatusBox.ItemsSource = Suggestions(choices.Select(row => row.Status));
-        StatusBox.Text = original.Status;
+        catalog.Populate(SelectionList.SubmissionAgency, AgencyBox, AgencySuggestions, original.Agency);
+        catalog.Populate(SelectionList.SubmissionStatus, StatusBox, StatusSuggestions, original.Status);
         StandingBox.Text = original.StandingResult;
         StandingCommitteeBox.Text = original.StandingCommitteeResult;
         ExecutiveCommitteeBox.Text = original.ExecutiveCommitteeResult;
@@ -38,15 +41,21 @@ public partial class SubmissionEditor : Window
             NumberBox.IsReadOnly = CodeBox.IsReadOnly = IssuedBox.IsReadOnly = ContentBox.IsReadOnly =
                 StandingBox.IsReadOnly = StandingCommitteeBox.IsReadOnly = ExecutiveCommitteeBox.IsReadOnly = true;
             AgencyBox.IsEnabled = StatusBox.IsEnabled = false;
-            SaveButton.Visibility = Visibility.Collapsed;
+            EditAgenciesButton.Visibility = EditStatusesButton.Visibility = SaveButton.Visibility = Visibility.Collapsed;
         }
     }
 
     private static string NextNumber(IEnumerable<Submission> items) =>
         (1L + items.Select(row => int.TryParse(row.Number, out var n) ? n : 0).DefaultIfEmpty().Max()).ToString();
 
-    private static string[] Suggestions(IEnumerable<string> values) =>
-        values.Where(value => value.Length > 0).Distinct(SelectionCatalog.Equality).Order().ToArray();
+    private IEnumerable<string> AgencySuggestions => choices.Select(row => row.Agency);
+    private IEnumerable<string> StatusSuggestions => choices.Select(row => row.Status);
+
+    private void EditAgencies(object sender, RoutedEventArgs e) =>
+        catalog.Edit(this, "Cơ quan trình", SelectionList.SubmissionAgency, AgencyBox, AgencySuggestions);
+
+    private void EditStatuses(object sender, RoutedEventArgs e) =>
+        catalog.Edit(this, "Trạng thái nội dung trình", SelectionList.SubmissionStatus, StatusBox, StatusSuggestions);
 
     private void Delete(object sender, RoutedEventArgs e)
     {

@@ -46,7 +46,7 @@ public partial class SelectionOptionsDialog : Window
     {
         if (ReadOption() is not { } value) return;
         options.Add(value);
-        Choices.SelectedItem = value;
+        Choices.SelectedItem = null;
         Choices.ScrollIntoView(value);
         Message.Text = "";
         NewOption.Clear();
@@ -55,6 +55,7 @@ public partial class SelectionOptionsDialog : Window
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        Message.Text = "";
         RenameButton.IsEnabled = RemoveButton.IsEnabled = Choices.SelectedItem is string;
         if (Choices.SelectedItem is string value) NewOption.Text = value;
     }

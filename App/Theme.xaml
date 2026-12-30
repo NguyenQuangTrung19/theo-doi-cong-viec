@@ -130,6 +130,25 @@
     <Setter Property="Foreground" Value="{DynamicResource BrandInk}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brand}" />
   </Style>
+  <Style x:Key="DialogTitle" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="Foreground" Value="{DynamicResource SidebarInk}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="SaveChanges" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="{DynamicResource Teal}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Teal}" />
+    <Setter Property="Foreground" Value="{DynamicResource Surface}" />
+    <Setter Property="local:ButtonIcon.Glyph" Value="M4 12l5 5L20 6" />
+  </Style>
+  <Style x:Key="RemoveItem" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Foreground" Value="{DynamicResource Red}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="local:ButtonIcon.Glyph" Value="M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7" />
+  </Style>
   <Style x:Key="SidebarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource SidebarInk}" />

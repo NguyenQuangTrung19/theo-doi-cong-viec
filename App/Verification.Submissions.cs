@@ -78,6 +78,32 @@ internal static partial class Verification
         {
             var editor = window.OwnedWindows.OfType<SubmissionEditor>().Single();
             Require(editor.NumberBox.Text == "3", "next STT is suggested");
+            foreach (var (button, box, oldName, newName, extra, removed) in new[]
+            {
+                (editor.EditAgenciesButton, editor.AgencyBox, sample.Agency, "Văn phòng Đảng ủy", "HĐND xã", rows[1].Agency),
+                (editor.EditStatusesButton, editor.StatusBox, sample.Status, "Đã thông qua", "Chờ ký", rows[1].Status)
+            })
+            {
+                Require(button.IsVisible && box.Items.Contains(oldName), "existing submission values are editable suggestions");
+                box.SelectedItem = oldName;
+                editor.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    var dialog = editor.OwnedWindows.OfType<SelectionOptionsDialog>().Single();
+                    dialog.NewOption.Text = extra;
+                    dialog.AddButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    dialog.Choices.SelectedItem = oldName;
+                    if (box == editor.StatusBox)
+                        CaptureWindow(dialog, Path.Combine(output, "submission-options.png"));
+                    dialog.NewOption.Text = newName;
+                    dialog.RenameButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    dialog.Choices.SelectedItem = removed;
+                    dialog.RemoveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    dialog.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(box.Text == newName && box.Items.Contains(extra) && !box.Items.Contains(oldName) && !box.Items.Contains(removed),
+                    "saving suggestions updates the current choice and hides removed values");
+            }
             editor.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(editor.ValidationText.Text.Length > 0, "content is required");
             editor.ContentBox.Text = "Kế hoạch kiểm tra";
@@ -95,7 +121,19 @@ internal static partial class Verification
         window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
             var editor = window.OwnedWindows.OfType<SubmissionEditor>().Single();
+            Require(editor.AgencyBox.Text == sample.Agency && editor.StatusBox.Text == sample.Status &&
+                editor.AgencyBox.Items.Contains("HĐND xã") && !editor.AgencyBox.Items.Contains(rows[1].Agency) &&
+                editor.StatusBox.Items.Contains("Chờ ký") && !editor.StatusBox.Items.Contains(rows[1].Status) &&
+                !editor.StatusBox.Items.Contains("HĐND xã") && !editor.AgencyBox.Items.Contains("Chờ ký"),
+                "independent lists persist without changing existing records");
             CaptureWindow(editor, Path.Combine(output, "submission-editor.png"));
+            var app = (App)Application.Current;
+            app.ApplyDarkMode(true);
+            editor.Width = editor.MinWidth;
+            editor.Height = editor.MinHeight;
+            editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            CaptureWindow(editor, Path.Combine(output, "submission-editor-small-dark.png"));
+            app.ApplyDarkMode(false);
             editor.StandingCommitteeBox.Text = "Đã bổ sung dự toán";
             editor.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }));

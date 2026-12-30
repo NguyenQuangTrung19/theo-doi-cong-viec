@@ -78,9 +78,15 @@ internal static partial class Verification
             Require(!second.Store.HasDeletedWork() && second.Store.DeleteWork([another]) == 1, "a second client can delete independently");
             await ExpectSharingFailure(() => Task.Run(first.Store.UndoWorkDeletion), "đợt xóa mới hơn");
             Require(second.Store.UndoWorkDeletion() == 1 && host.Local.Load().Single() == another, "remote undo preserves the correct batch");
-            new SelectionCatalog(first.Store).Apply(SelectionList.WorkCategory, [], ["Nhóm dùng chung"]);
+            var firstCatalog = new SelectionCatalog(first.Store);
+            firstCatalog.Apply(SelectionList.WorkCategory, [], ["Nhóm dùng chung"]);
+            firstCatalog.Apply(SelectionList.SubmissionAgency, [], ["Văn phòng"]);
+            firstCatalog.Apply(SelectionList.SubmissionStatus, [], ["Chờ họp"]);
             await second.Remote.RefreshAsync();
-            Require(new SelectionCatalog(second.Store).Options(SelectionList.WorkCategory, []).Contains("Nhóm dùng chung"),
+            var secondCatalog = new SelectionCatalog(second.Store);
+            Require(secondCatalog.Options(SelectionList.WorkCategory, []).Contains("Nhóm dùng chung") &&
+                secondCatalog.Options(SelectionList.SubmissionAgency, []).Contains("Văn phòng") &&
+                secondCatalog.Options(SelectionList.SubmissionStatus, []).Contains("Chờ họp"),
                 "selection options are shared");
 
             const string username = "chuyen-vien";
@@ -298,6 +304,7 @@ internal static partial class Verification
             {
                 var editor = specialistWindow.OwnedWindows.OfType<SubmissionEditor>().Single();
                 Require(editor.ContentBox.IsReadOnly && editor.StandingBox.IsReadOnly && !editor.AgencyBox.IsEnabled &&
+                    !editor.EditAgenciesButton.IsVisible && !editor.EditStatusesButton.IsVisible &&
                     !editor.SaveButton.IsVisible && !editor.DeleteButton.IsVisible, "specialists can only read submissions");
                 editor.Close();
             }));
